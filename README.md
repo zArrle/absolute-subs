@@ -2,8 +2,9 @@
 
 # Absolute Subs
 
-Subtitles for the voice lines that **Genshin Impact** and **Honkai: Star Rail** don't subtitle: battle skills, chatter while
-you explore, team lines. If you always wondered what they say, this is for you.
+Subtitles for the voice lines that **Genshin Impact** and **Honkai: Star Rail** don't subtitle: combat and skill lines, idle
+and overworld talk, the team screen, bosses and enemies. If you play with the Japanese dub, or any other, and always wondered
+what they say, this is for you.
 
 **All languages of the games, all four dubs:** Japanese, English, Chinese and Korean.
 **Small:** a 35 MB download, 80 MB on your disk, nothing else to install.
