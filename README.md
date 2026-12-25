@@ -3,9 +3,20 @@
 # Absolute Subs
 
 Subtitles for the voice lines that **Genshin Impact** and **Honkai: Star Rail** don't subtitle: battle skills, chatter while
-you explore, team lines. If you play with Japanese voices and always wondered what they say, this is for you.
+you explore, team lines. If you always wondered what they say, this is for you.
 
-English · [Русский](README.ru.md) · [简体中文](README.zh.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+**All languages of the games, all four dubs:** Japanese, English, Chinese and Korean.
+**Small:** a 35 MB download, 80 MB on your disk, nothing else to install.
+
+- **[简体中文](README.zh.md)** · 给《原神》和《崩坏：星穹铁道》里没有字幕的语音加上字幕。支持游戏的所有语言和四种配音，只有 35 MB。[下载](https://github.com/zArrle/absolute-subs/releases/latest) **Absolute-Subs-Setup.exe** 并运行，再启动游戏就行。[中文说明](README.zh.md)
+- **[日本語](README.ja.md)** · 原神とスターレイルで字幕が出ないボイスに字幕をつけます。ゲームの全言語と4つのボイスに対応、35MBと軽めです。**Absolute-Subs-Setup.exe** を[ダウンロード](https://github.com/zArrle/absolute-subs/releases/latest)して実行し、ゲームを起動するだけ。[日本語の説明](README.ja.md)
+- **[한국어](README.ko.md)** · 원신과 스타레일에서 자막이 안 나오는 대사에 자막을 띄워 줘요. 게임의 모든 언어와 네 가지 음성을 지원하고, 35MB밖에 안 돼요. **Absolute-Subs-Setup.exe**를 [내려받아](https://github.com/zArrle/absolute-subs/releases/latest) 실행한 뒤 게임을 켜면 끝이에요. [한국어 설명](README.ko.md)
+- **[Русский](README.ru.md)** · Субтитры к фразам, которые игры оставляют без текста. Все языки игр, все четыре озвучки, всего 35 МБ. [Скачай](https://github.com/zArrle/absolute-subs/releases/latest) **Absolute-Subs-Setup.exe**, запусти, открой игру. [Инструкция на русском](README.ru.md)
+
+<p>
+<img src="docs/genshin.jpg" width="49%" alt="Genshin Impact, with a subtitle: Anastasya: Bring me the blizzard.">
+<img src="docs/starrail.jpg" width="49%" alt="Honkai: Star Rail, with a subtitle: Silver Wolf LV.999: No more messing around. This next round: real gaming!">
+</p>
 
 <img src="docs/settings.png" width="460" alt="The settings window with a sample subtitle">
 
@@ -33,14 +44,28 @@ that you needn't think of it. There it takes about 50 MB of memory and looks eve
 Rather not? Untick *Start with Windows* in the installer, or turn it off later in the settings: click the icon beside the
 clock.
 
-To remove it, use *Installed apps* in Windows, like any other program.
-
 **Rather not install anything?** Take **Absolute-Subs-Portable.zip** instead. **Unpack it first** (right-click, *Extract All*),
 then start *Absolute Subs.exe* in the folder: from inside the archive it can't work. It keeps its settings in that folder and
 writes nothing anywhere else: delete the folder, and nothing of it is left. The only difference: it
 never starts by itself, so open it before you play.
 
 You need Windows 10 or 11 (64-bit).
+
+## While you play
+
+- **Ctrl+Alt+S** hides the subtitles and brings them back.
+- **Settings:** click the icon beside the clock (not there? It's behind the small arrow **^**). There you choose the language, the
+  size, whether names and the lines of ordinary enemies are shown, a dark strip behind the words, and whether it starts with Windows.
+- **Switch it off completely:** right-click the same icon, then *Quit*. To start it again, open *Absolute Subs* in the Start menu.
+
+## Remove it
+
+1. In Windows, open *Settings > Apps > Installed apps* (Windows 10: *Apps & features*).
+2. Find *Absolute Subs* and choose *Uninstall* (in Windows 11 it's behind the three dots).
+
+It closes by itself and takes its settings and logs with it. The games need no repair: nothing in them was changed.
+
+The portable version: right-click the icon beside the clock, *Quit*, then delete the folder.
 
 ## Does it touch the game?
 
@@ -54,8 +79,11 @@ No. It doesn't change the game's files, read its memory, or put anything into it
 - looks at the places on the screen where the game writes its own subtitles and opens its menus, to keep out of their way.
   Nothing of that is stored either.
 
-The subtitles are drawn in a see-through window of its own on top of the game. Still, HoYoverse doesn't approve
-third-party programs in general, so using any of them is your own decision.
+The subtitles are drawn in a see-through window of its own on top of the game.
+
+> [!WARNING]
+> **Be careful with mods and other third-party tools.** Absolute Subs isn't a mod and doesn't need any. But HoYoverse doesn't allow
+> third-party programs in general and can ban accounts for them. Whatever you run beside the games, this program too, is at your own risk.
 
 ## Is it safe?
 
@@ -95,7 +123,6 @@ your settings stay.
   Enter. A sample subtitle appears, and ten seconds later `check.txt` in `%LOCALAPPDATA%\Absolute Subs` tells what works.
   (Without the installer: `"Absolute Subs.exe" --check` in its folder, and `check.txt` is in *Settings* there.)
 - **A new character has no subtitles yet.** Their texts arrive within a day of the update.
-- **They are in the way right now.** *Ctrl+Alt+S* hides them and brings them back while you play.
 - **They aren't in my recording.** Turn on *Show in recordings and streams*.
 - **More settings.** `%LOCALAPPDATA%\Absolute Subs\config.json` (without the installer: `Settings\config.json` in its folder); what
   can be written there is explained in [config.py](absolutesubs/config.py).
@@ -127,5 +154,5 @@ This is a fan project, not affiliated with HoYoverse. Genshin Impact, Honkai: St
 COGNOSPHERE PTE. LTD. / HoYoverse; the texts are in `data/` only so that players can read what they hear.
 If you represent HoYoverse and want something here changed, please open an issue.
 
-The code is under the [MIT licence](LICENSE) and was written with the help of an AI, Claude. The licence doesn't cover the
+The code is under the [MIT licence](LICENSE). It was written by an AI, Claude Opus 5.6, under zArrle's direction. The licence doesn't cover the
 texts in `data/`, nor the drawings, which are zArrle's own. What the program is made with: [THIRD_PARTY.md](THIRD_PARTY.md).

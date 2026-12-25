@@ -4,7 +4,15 @@
 
 [English](README.md) · [Русский](README.ru.md) · 简体中文 · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-给**原神**和**崩坏：星穹铁道**里没有字幕的语音加上字幕：战斗中放技能时的台词、大世界跑图时的闲聊、编队时的语音。用日语配音玩，又总想知道角色到底在说什么？那它就是给你做的。
+给**原神**和**崩坏：星穹铁道**里没有字幕的语音加上字幕：战斗中放技能时的台词、大世界跑图时的闲聊、编队时的语音。总想知道角色到底在说什么？那它就是给你做的。
+
+**支持游戏的所有语言和全部四种配音**：日语、英语、中文、韩语。
+**体积很小**：下载 35 MB，占用硬盘 80 MB，不需要再装别的。
+
+<p>
+<img src="docs/genshin.jpg" width="49%" alt="Genshin Impact, with a subtitle: Anastasya: Bring me the blizzard.">
+<img src="docs/starrail.jpg" width="49%" alt="Honkai: Star Rail, with a subtitle: Silver Wolf LV.999: No more messing around. This next round: real gaming!">
+</p>
 
 <img src="docs/settings.zh.png" width="460" alt="设置窗口，上方是一条示例字幕">
 
@@ -22,11 +30,24 @@
 
 **开机自动启动**。装好以后，程序会随 Windows 一起启动，待在右下角的时钟旁边等你开游戏，平时不用管它。等着的时候占用大约 50 MB 内存，每两秒看一眼游戏有没有在运行。不想这样？安装时取消勾选“Start with Windows”，或者以后在设置里关掉“随 Windows 启动”：点时钟旁边的图标就能打开设置。
 
-要卸载的话，和其他程序一样，在 Windows 的“安装的应用”里操作。
-
 **什么都不想安装**？那就改用免安装版 **Absolute-Subs-Portable.zip**。**先解压**（右键点它，选“全部解压缩”），再运行文件夹里的“Absolute Subs.exe”：直接在压缩包里打开是用不了的。设置也保存在这个文件夹里，不会往别的地方写任何东西，文件夹一删就什么都不剩。唯一的区别：它不会自己启动，玩之前要先打开它。
 
 需要 Windows 10 或 11（64 位）。
+
+## 玩的时候
+
+- **Ctrl+Alt+S**：隐藏字幕，再按一次就回来。
+- **设置**：点时钟旁边的图标（没看到？它在小箭头 **^** 里）。可以选语言、字幕大小、要不要显示说话人的名字和普通敌人的台词、字幕深色背景，以及是否随 Windows 启动。
+- **彻底关掉**：右键点同一个图标，选“退出”。想再打开，从开始菜单启动“Absolute Subs”。
+
+## 卸载
+
+1. 打开 Windows 的“设置” → “应用” → “安装的应用”（Windows 10 是“应用和功能”）。
+2. 找到“Absolute Subs”，选“卸载”（Windows 11 里在三个点的菜单中）。
+
+程序会自己关闭，设置和日志也会一起删掉。游戏不需要修复：它什么都没有改过。
+
+免安装版：右键点时钟旁边的图标，选“退出”，然后删掉文件夹。
 
 ## 会对游戏动手脚吗？
 
@@ -36,7 +57,10 @@
 - 读取游戏文件夹里的语音文件和字体，并在游戏设置（存在 Windows 注册表里）中查看选了哪些语言，好知道该听什么；
 - 看屏幕上游戏显示字幕、打开菜单的那几个位置，免得挡住它们。这些同样不会保存。
 
-字幕显示在它自己的透明窗口里，盖在游戏画面上面。不过，米哈游（HoYoverse）总体上不认可第三方程序，用不用这类程序，请你自己决定。
+字幕显示在它自己的透明窗口里，盖在游戏画面上面。
+
+> [!WARNING]
+> **使用 Mod 和其他第三方工具请谨慎。** Absolute Subs 不是 Mod，也不需要任何 Mod。但米哈游（HoYoverse）总体上不允许使用第三方程序，并且可能因此封禁账号。和游戏一起运行的任何程序，包括这一个，风险都由你自己承担。
 
 ## 安全吗？
 
@@ -61,7 +85,6 @@
 - **没有字幕**：先把游戏切到窗口模式试试。如果这时有字幕，说明全屏时有东西把它盖住了。如果还是没有，右键点时钟旁边的图标，选“打开日志”，然后开个 [issue](https://github.com/zArrle/absolute-subs/issues) 把日志附上。日志里有听到过的台词和你硬盘上的路径（路径里可能带有你的 Windows 用户名）。每个游戏都有自己的日志，打开的是最后写入的那一份：如果两个游戏都开过，请确认没有拿错（开头写着是哪个游戏）。
 - **想全部检查一遍**：按 Win+R，粘贴 `"%LOCALAPPDATA%\Programs\Absolute Subs\Absolute Subs.exe" --check`，按回车。屏幕上会出现一条示例字幕，十秒后 `%LOCALAPPDATA%\Absolute Subs` 里的 `check.txt` 会告诉你哪些功能正常。（免安装版：在它的文件夹里运行 `"Absolute Subs.exe" --check`，`check.txt` 会出现在那里的 Settings 文件夹里。）
 - **新角色还没有字幕**：更新后一天之内，文本就会到位。
-- **字幕现在有点碍事**：玩的时候按 Ctrl+Alt+S 就能隐藏，再按一次就回来。
 - **录屏里没有字幕**：打开“在录屏和直播中显示”。
 - **更多设置**：都在 `%LOCALAPPDATA%\Absolute Subs\config.json`（免安装版是程序文件夹里的 `Settings\config.json`）里，能写什么见 [config.py](absolutesubs/config.py) 里的说明。
 
@@ -86,6 +109,6 @@ python -m unittest discover -s tests
 
 这是玩家自制的项目，与米哈游（HoYoverse）无关。《原神》《崩坏：星穹铁道》及其语音文本归 COGNOSPHERE PTE. LTD. / HoYoverse 所有；`data/` 里放这些文本，只是为了让玩家能读到自己听到的话。如果你代表米哈游（HoYoverse），希望这里有所改动，请开 issue。
 
-代码采用 [MIT 许可证](LICENSE)，但 `data/` 里的文本和 zArrle 自己画的插图不在许可范围内。代码是在 AI（Claude）的帮助下写的。用到了哪些东西，见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+代码采用 [MIT 许可证](LICENSE)，但 `data/` 里的文本和 zArrle 自己画的插图不在许可范围内。代码由 AI（Claude Opus 5.6）在 zArrle 的指导下编写。用到了哪些东西，见 [THIRD_PARTY.md](THIRD_PARTY.md)。
 
 本页是在 AI 的帮助下翻译的。哪里读着别扭，欢迎开 issue 告诉我们。
