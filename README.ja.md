@@ -9,6 +9,8 @@
 **ゲームの全言語、4つのボイスすべてに対応**：日本語・英語・中国語・韓国語。
 **軽い**：ダウンロードは35MB、ディスク上で80MB。ほかに入れるものはありません。
 
+**耳が聞こえない方、聞こえにくい方にも**：戦闘中や探索中にキャラクターが話していることを、文字で読めます。このツールはゲームの音を聞き取って動くので、ゲーム内のボイス音量は0にしないでください。
+
 <p>
 <img src="docs/genshin.jpg" width="49%" alt="Genshin Impact, with a subtitle: Anastasya: Bring me the blizzard.">
 <img src="docs/starrail.jpg" width="49%" alt="Honkai: Star Rail, with a subtitle: Silver Wolf LV.999: No more messing around. This next round: real gaming!">

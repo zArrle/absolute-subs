@@ -9,6 +9,8 @@
 **게임의 모든 언어와 네 가지 음성을 모두 지원해요**: 일본어, 영어, 중국어, 한국어.
 **용량도 작아요**: 내려받기 35MB, 디스크 80MB이고, 따로 설치할 것도 없어요.
 
+**귀가 들리지 않거나 잘 안 들리는 분께도**: 전투 중이나 필드에서 캐릭터가 하는 말을 글로 읽을 수 있어요. 이 프로그램은 게임에서 나는 소리를 듣고 작동하니, 게임 안의 음성 음량을 0으로 두지는 마세요.
+
 <p>
 <img src="docs/genshin.jpg" width="49%" alt="Genshin Impact, with a subtitle: Anastasya: Bring me the blizzard.">
 <img src="docs/starrail.jpg" width="49%" alt="Honkai: Star Rail, with a subtitle: Silver Wolf LV.999: No more messing around. This next round: real gaming!">

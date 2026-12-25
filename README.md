@@ -9,6 +9,9 @@ what they say, this is for you.
 **All languages of the games, all four dubs:** Japanese, English, Chinese and Korean.
 **Small:** a 35 MB download, 80 MB on your disk, nothing else to install.
 
+**Deaf or hard of hearing?** This is for you too: you can read what the characters say in combat and in the overworld. Keep
+the voice volume in the game above zero, because the program listens to the game's own sound.
+
 - **[简体中文](README.zh.md)** · 给《原神》和《崩坏：星穹铁道》里没有字幕的语音加上字幕。支持游戏的所有语言和四种配音，只有 35 MB。[下载](https://github.com/zArrle/absolute-subs/releases/latest) **Absolute-Subs-Setup.exe** 并运行，再启动游戏就行。[中文说明](README.zh.md)
 - **[日本語](README.ja.md)** · 原神とスターレイルで字幕が出ないボイスに字幕をつけます。ゲームの全言語と4つのボイスに対応、35MBと軽めです。**Absolute-Subs-Setup.exe** を[ダウンロード](https://github.com/zArrle/absolute-subs/releases/latest)して実行し、ゲームを起動するだけ。[日本語の説明](README.ja.md)
 - **[한국어](README.ko.md)** · 원신과 스타레일에서 자막이 안 나오는 대사에 자막을 띄워 줘요. 게임의 모든 언어와 네 가지 음성을 지원하고, 35MB밖에 안 돼요. **Absolute-Subs-Setup.exe**를 [내려받아](https://github.com/zArrle/absolute-subs/releases/latest) 실행한 뒤 게임을 켜면 끝이에요. [한국어 설명](README.ko.md)

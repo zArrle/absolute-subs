@@ -9,6 +9,8 @@
 **支持游戏的所有语言和全部四种配音**：日语、英语、中文、韩语。
 **体积很小**：下载 35 MB，占用硬盘 80 MB，不需要再装别的。
 
+**听障玩家也能用**：战斗中和大世界里角色说了什么，都能看到文字。程序是靠听游戏本身的声音来工作的，所以请不要把游戏里的语音音量调到 0。
+
 <p>
 <img src="docs/genshin.jpg" width="49%" alt="Genshin Impact, with a subtitle: Anastasya: Bring me the blizzard.">
 <img src="docs/starrail.jpg" width="49%" alt="Honkai: Star Rail, with a subtitle: Silver Wolf LV.999: No more messing around. This next round: real gaming!">
