@@ -1,0 +1,26 @@
+name: The program doesn't work
+description: No subtitles, a message with an error, an antivirus that complains, or it is in the way
+labels: [problem]
+body:
+  - type: textarea
+    attributes:
+      label: What happens?
+      placeholder: "I start Genshin Impact, but no subtitles come, not even the message that they are on."
+    validations: {required: true}
+  - type: dropdown
+    attributes:
+      label: Game
+      options: ["Genshin Impact", "Honkai: Star Rail", "Both, or none"]
+    validations: {required: true}
+  - type: dropdown
+    attributes:
+      label: Which file did you take?
+      options: ["Setup", "Portable zip"]
+  - type: input
+    attributes:
+      label: Windows, and is the game in full screen or in a window?
+      placeholder: "Windows 11, full screen"
+  - type: textarea
+    attributes:
+      label: The log
+      description: Right-click the icon beside the clock, choose "Open the log", and paste all of it. Each game has its own log and this opens the one written last, so check that it is the right game's (it is named at the top). It may contain your Windows user name. You can also drop the file here.

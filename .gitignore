@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+# built from csrc/ (see build_native.sh)
+/absolutesubs/native/
+/build/
+/dist/
+/pictures/
+/GenshinImpact.exe
+# what the program writes when it runs from this folder
+/config.json
+/learned/
+/texts/
+*.log

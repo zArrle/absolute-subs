@@ -1,0 +1,32 @@
+# After a game update: its new texts. The programs of the players fetch them from here.
+name: Texts
+on:
+  schedule:
+    - cron: "23 6,18 * * *"        # the games are updated on Wednesdays at about 3:00 UTC
+  workflow_dispatch:
+    inputs:
+      now:
+        description: The newest version, even if players don't have it yet
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency: texts
+
+jobs:
+  texts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build what is new
+        run: python3 tools/new_texts.py ${{ inputs.now && '--now' || '' }}
+      - name: Are they whole?
+        run: python3 -m unittest discover -s tests -p "test_data.py" -v
+      - name: Publish
+        run: |
+          git add data
+          git diff --cached --quiet && exit 0
+          git -c user.name=github-actions -c user.email=actions@github.com commit -q -m "New texts"
+          git push -q

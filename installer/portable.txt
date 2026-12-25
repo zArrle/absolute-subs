@@ -1,0 +1,15 @@
+This is Absolute Subs without an installer.
+
+Start "Absolute Subs.exe": it waits for the game beside the clock. Its settings, its log and what it has learned are kept
+in the folder "Settings" right here, because this file is here. It writes nothing anywhere else.
+To quit, right-click the icon beside the clock. To remove the program, quit it and delete this folder.
+To update, unpack the new version over this one.
+
+---
+
+Это Absolute Subs без установщика.
+
+Запусти «Absolute Subs.exe»: программа ждёт игру в углу у часов. Настройки, журнал и всё, что она запомнила, лежат в папке
+«Settings» прямо здесь, потому что здесь лежит этот файл. Больше она никуда ничего не пишет.
+Чтобы закрыть, нажми правой кнопкой на значок у часов. Чтобы удалить программу, закрой её и удали эту папку.
+Чтобы обновить, распакуй новую версию поверх этой.

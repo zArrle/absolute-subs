@@ -1,0 +1,97 @@
+# Builds the program and its installer on a real Windows and tries both. A tag like v1.2.0 publishes them.
+name: Windows
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["data/**", "docs/**", "**.md"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write                 # these two let GitHub sign where the installer comes from
+  attestations: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: installer/requirements.txt
+      - name: Libraries
+        run: python -m pip install --disable-pip-version-check -r installer/requirements.txt
+      - name: The part written in C
+        shell: bash
+        run: ./build_native.sh && gcc -O2 -Wall -mwindows -o GenshinImpact.exe tests/windows/fake_game.c -lgdi32 -lshell32
+      - name: Tests
+        run: python -m unittest discover -s tests -v
+      - name: The settings window
+        run: python -X utf8 tests/windows/settings.py
+      - name: The program with a pretend game
+        run: python -X utf8 tests/windows/play.py GenshinImpact.exe pictures
+      - name: And with a pretend Star Rail
+        if: success() || failure()
+        run: python -X utf8 tests/windows/play.py GenshinImpact.exe pictures\starrail starrail
+      - name: Both games at once
+        if: success() || failure()
+        run: python -X utf8 tests/windows/both.py GenshinImpact.exe pictures\both
+
+      - name: The installer
+        if: success() || failure()
+        run: |
+          python -m PyInstaller installer/absolute-subs.spec --noconfirm --log-level WARN
+          if ($LASTEXITCODE) { exit 1 }
+          $version = python -c "import absolutesubs; print(absolutesubs.__version__)"
+          if ($env:GITHUB_REF -like "refs/tags/*" -and $env:GITHUB_REF -ne "refs/tags/v$version") { throw "The tag isn't v$version" }
+          function Inno { Get-ChildItem "C:\Program Files*\Inno Setup *\ISCC.exe" | Sort-Object FullName | Select-Object -Last 1 }
+          if (-not (Inno)) { choco install innosetup --yes --no-progress }
+          $iscc = (Inno).FullName
+          & $iscc /Qp "/DVersion=$version" installer\absolute-subs.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item installer\portable.txt "dist\Absolute Subs"       # the same without an installer
+          Copy-Item "installer\unpack first.txt" "dist\!UNPACK FIRST.txt"
+          Compress-Archive "dist\!UNPACK FIRST.txt", "dist\Absolute Subs" dist\Absolute-Subs-Portable.zip
+          Get-ChildItem dist
+          Get-FileHash dist\*.exe, dist\*.zip | Format-List
+      - name: Install, use, update, remove
+        if: success() || failure()
+        run: tests/windows/install.ps1 dist\Absolute-Subs-Setup.exe GenshinImpact.exe pictures
+      - name: The same without an installer
+        if: success() || failure()
+        run: tests/windows/portable.ps1 dist\Absolute-Subs-Portable.zip GenshinImpact.exe
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: Absolute Subs
+          path: |
+            dist/Absolute-Subs-*.*
+            pictures
+      # Signed by GitHub: these very files were built here, from this source (gh attestation verify)
+      - name: Where the files come from
+        if: startsWith(github.ref, 'refs/tags/v') && !github.event.repository.private
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/Absolute-Subs-*.*
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/Absolute-Subs-Setup.exe dist/Absolute-Subs-Portable.zip --verify-tag --title "Absolute Subs ${GITHUB_REF_NAME#v}" \
+            --notes-file installer/release.md --generate-notes
+          # those who have an older version are told about this one
+          git fetch -q origin main && git checkout -q -B main origin/main
+          python tools/make_index.py "${GITHUB_REF_NAME#v}"
+          git -c user.name=github-actions -c user.email=actions@github.com commit -q -m "Version ${GITHUB_REF_NAME#v} is out" data/index.json
+          git push -q origin main

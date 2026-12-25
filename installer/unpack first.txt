@@ -1,0 +1,5 @@
+Unpack this archive first: right-click it, "Extract All...". Then open the folder "Absolute Subs" and start "Absolute Subs.exe".
+Started from inside the archive, the program doesn't find its other files and can't work.
+
+Сначала распакуй архив: нажми на него правой кнопкой, «Извлечь все…». Потом открой папку «Absolute Subs» и запусти
+«Absolute Subs.exe». Прямо из архива программа не найдёт остальные свои файлы и не заработает.

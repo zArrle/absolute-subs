@@ -1,0 +1,27 @@
+name: A line is wrong or missing
+description: The subtitle says something else, reads badly, has the wrong name, or doesn't come at all
+labels: [line]
+body:
+  - type: dropdown
+    attributes:
+      label: Game
+      options: ["Genshin Impact", "Honkai: Star Rail"]
+    validations: {required: true}
+  - type: input
+    attributes:
+      label: Who said it, and where?
+      placeholder: "Himeko, in battle at 2x speed / Lisa, standing idle in Mondstadt"
+    validations: {required: true}
+  - type: textarea
+    attributes:
+      label: What did you see, and what should it be?
+      description: If you don't know what it should be, just tell what was wrong. A picture or a short clip helps (please cover your UID).
+    validations: {required: true}
+  - type: input
+    attributes:
+      label: Language of the voices, and of the subtitles
+      placeholder: "Japanese, English"
+  - type: textarea
+    attributes:
+      label: The log, if you can
+      description: Right-click the icon beside the clock, choose "Open the log", and paste the last twenty lines or so. Each game has its own log and this opens the one written last, so check that it is the right game's (it is named at the top). It may contain your Windows user name. You can also drop the file here.

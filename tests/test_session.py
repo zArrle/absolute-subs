@@ -1,0 +1,264 @@
+"""When subtitles start and end, and how settings are kept."""
+import json
+import os
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+import fake_game  # noqa: F401  (finds the program)
+from test_data import DATA, load
+
+from absolutesubs import config, words
+from absolutesubs.overlay import Overlay
+from absolutesubs.session import Ear, GameFollower, Log, listener
+from absolutesubs.tray import Sessions
+from absolutesubs.window import installed
+
+
+class Following(unittest.TestCase):
+    def test_the_game_is_closed(self):
+        pid = [None]
+        f = GameFollower(lambda: pid[0], 0.0, gone=6.0, never_came=900.0)
+        self.assertFalse(f.over(800.0))              # not started yet
+        pid[0] = 5
+        self.assertFalse(f.over(899.0))
+        pid[0] = None
+        self.assertFalse(f.over(904.0))              # maybe it is being restarted
+        self.assertTrue(f.over(906.0))
+
+    def test_the_game_never_came(self):
+        f = GameFollower(lambda: None, 0.0, never_came=900.0)
+        self.assertFalse(f.over(899.0))
+        self.assertTrue(f.over(901.0))
+
+    def test_one_session_for_each_game(self):
+        pid, code, begun = [None], [None], []
+
+        def begin(game):
+            begun.append(pid[0])
+            code[0] = None
+            return types.SimpleNamespace(poll=lambda: code[0])
+
+        s = Sessions(lambda: {"a.exe": pid[0]} if pid[0] else {}, begin)
+        self.assertFalse(s.look())
+        pid[0] = 10
+        self.assertTrue(s.look())
+        self.assertFalse(s.look())
+        code[0] = 1                                  # it broke: said once, and not tried again for this game
+        self.assertTrue(s.look())
+        self.assertTrue(s.failed)
+        self.assertFalse(s.look())
+        self.assertEqual(begun, [10])
+        pid[0] = 11                                  # the game was started anew
+        self.assertTrue(s.look())
+        self.assertFalse(s.failed)
+        code[0] = 0
+        self.assertTrue(s.look())
+        self.assertFalse(s.failed)
+        self.assertEqual(begun, [10, 11])
+
+    def test_both_games_at_once(self):
+        """Somebody who goes from one game to the other has subtitles in both."""
+        games, codes, begun = {"genshinimpact.exe": 10}, {}, []
+
+        def begin(game):
+            begun.append(game)
+            codes[game] = None
+            return types.SimpleNamespace(poll=lambda: codes[game], terminate=lambda: codes.update({game: 1}))
+
+        s = Sessions(lambda: dict(games), begin)
+        self.assertTrue(s.look())
+        games["starrail.exe"] = 20                   # while the first one stays open
+        self.assertTrue(s.look())
+        self.assertEqual((begun, list(s.running)), (["genshinimpact.exe", "starrail.exe"],) * 2)
+        del games["genshinimpact.exe"]
+        self.assertFalse(s.look())
+        codes["genshinimpact.exe"] = 0
+        self.assertTrue(s.look())
+        self.assertEqual(list(s.running), ["starrail.exe"])
+        games["genshinimpact.exe"] = 11
+        self.assertTrue(s.look())
+        self.assertEqual(sorted(s.running), ["genshinimpact.exe", "starrail.exe"])
+        s.end()
+        self.assertEqual(set(codes.values()), {1})
+
+
+class Language(unittest.TestCase):
+    """Chosen in our settings, or else the one the game is set to, whenever that is changed."""
+
+    def ear(self, chosen, game):
+        ear = Ear.__new__(Ear)
+        ear.cfg, ear.text = {"text_language": chosen}, "EN"
+        ear.kind = types.SimpleNamespace(chosen_text=lambda: game[0])
+        voices = types.SimpleNamespace(text_language="EN")
+        voices.set_text = lambda language: setattr(voices, "text_language", language)
+        ear.finder = types.SimpleNamespace(voices=voices)
+        return ear
+
+    def test_changed_in_the_game(self):
+        game = ["EN"]
+        ear = self.ear("", game)
+        self.assertFalse(ear.new_language())
+        game[0] = "RU"
+        self.assertTrue(ear.new_language())
+        self.assertEqual(ear.finder.voices.text_language, "RU")
+        game[0] = None                               # Windows didn't tell this time
+        self.assertFalse(ear.new_language())
+        self.assertEqual(ear.finder.voices.text_language, "RU")
+
+    def test_our_settings_come_first(self):
+        ear = self.ear("DE", ["RU"])
+        self.assertTrue(ear.new_language())
+        self.assertEqual(ear.finder.voices.text_language, "DE")
+        ear.cfg["text_language"] = ""                # as in the game again
+        self.assertTrue(ear.new_language())
+        self.assertEqual(ear.finder.voices.text_language, "RU")
+
+    def test_noticed_while_playing(self):
+        """Without the settings window: the listener looks by itself."""
+        game, clock, stop, state = ["EN"], [100.0], mock.Mock(), {"game_active": True}
+        ear = self.ear("", game)
+        ear.listen, ear.close, ear.ready = lambda: None, lambda: None, lambda: True
+        rounds = []
+
+        def wait(_):
+            rounds.append(ear.text)
+            clock[0] += 1.0
+            if len(rounds) == 2:
+                game[0] = "JP"
+
+        ear.source = types.SimpleNamespace(wait=wait)
+        stop.is_set = lambda: len(rounds) >= 8
+        cfg = {"text_language": "", "print_debug": False}
+        with mock.patch("absolutesubs.session.Ear", return_value=ear), \
+                mock.patch("absolutesubs.session.time.monotonic", lambda: clock[0]), \
+                mock.patch("absolutesubs.session.find_font", lambda cfg, exe, language: f"{language}.ttf"):
+            listener(cfg, "GenshinImpact.exe", mock.Mock(), stop, state)
+        self.assertEqual(rounds, ["EN"] * 4 + ["JP"] * 4)
+        self.assertEqual((state["text"], state["font"]), ("JP", "JP.ttf"))
+
+
+class Words(unittest.TestCase):
+    """What the program itself says, in all languages of the games."""
+
+    def test_every_language_has_them_all(self):
+        self.assertEqual(list(words.WORDS), list(words.LANGUAGES))
+        for language, w in words.WORDS.items():
+            with self.subTest(language):
+                self.assertEqual(list(w), list(words.EN))
+                self.assertEqual([k for k in w if not w[k] or w[k] != w[k].strip()], [])
+                self.assertEqual([(k, w[k].count("{}")) for k in w if "{" in w[k] or "}" in w[k]], [("new", 1)])
+                self.assertEqual([(k, w[k].count("\n")) for k in w if "\n" in w[k]], [("hello", 1)])
+                key = config.DEFAULTS["off_key"]                # (Germans have another name on it)
+                self.assertIn(key.replace("Ctrl", "Strg") if language == "DE" else key, w["hello"])
+                self.assertIn("Windows", w["windows"])
+                if os.path.isdir(DATA):
+                    self.assertEqual(w["nickname_hint"], load("genshin", language)["player"])
+                # so much Windows takes for a notice: its title, and its text
+                self.assertLess(max(len(w[k]) for k in ("wait", "on")), 64)
+                self.assertLess(max(len(w[k]) for k in ("hint", "failed")), 256)
+
+    def in_windows(self, number):
+        with mock.patch.object(sys, "platform", "win32"), mock.patch("ctypes.windll", create=True) as windll:
+            windll.kernel32.GetUserDefaultUILanguage.return_value = number
+            return words.of_windows()
+
+    def test_the_language_of_windows(self):
+        for language, numbers in (
+                ("EN", (0x0409, 0x0809)), ("RU", (0x0419,)), ("DE", (0x0407, 0x0C07, 0x0807)), ("FR", (0x040C, 0x0C0C)),
+                ("ES", (0x0C0A, 0x080A, 0x540A)), ("PT", (0x0416, 0x0816)), ("IT", (0x0410,)), ("TR", (0x041F,)),
+                ("ID", (0x0421,)), ("TH", (0x041E,)), ("VI", (0x042A,)), ("KR", (0x0412,)), ("JP", (0x0411,)),
+                ("CHS", (0x0804, 0x1004)), ("CHT", (0x0404, 0x0C04, 0x1404)),
+                ("EN", (0x0415, 0x0422, 0x043E, 0x0004, 0))):                  # those we haven't got
+            for number in numbers:
+                with self.subTest(language, number=hex(number)):
+                    self.assertEqual(self.in_windows(number), words.WORDS[language])
+
+    def test_a_missing_word_is_english(self):
+        with mock.patch.dict(words.DE):
+            del words.DE["size"]
+            w = self.in_windows(0x0407)
+        self.assertEqual((w["size"], w["language"]), ("Size", "Sprache"))
+        self.assertEqual(words.of(None), words.EN)
+
+    def test_said_in_the_language_of_the_texts(self):
+        out, rounds = mock.Mock(), iter((False, False, True))
+        known = iter((False, True, True))            # not before it is true
+        ear = types.SimpleNamespace(text="DE", listen=lambda: None, close=lambda: None, new_language=lambda: False,
+                                    ready=lambda: next(known),
+                                    source=types.SimpleNamespace(wait=lambda _: None))
+        with mock.patch("absolutesubs.session.Ear", return_value=ear), mock.patch("builtins.print"):
+            listener({"print_debug": False}, "GenshinImpact.exe", out, mock.Mock(is_set=lambda: next(rounds)),
+                     {"game_active": True, "game_pid": 1})
+        self.assertEqual([c.args[0]["text"] for c in out.put.call_args_list], [words.DE["in_game_on"]])       # once
+        o = Overlay.__new__(Overlay)
+        o.off, o.state = False, {"text": "KR"}
+        for key in ("in_game_off", "in_game_on"):
+            o._turn_off()
+            self.assertEqual([i["text"] for i in o.items], [words.KR[key]])
+
+
+class Installed(unittest.TestCase):
+    def test_the_games_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            folders = [os.path.join(d, x) for x in ("nowhere", "Star Rail Games", "Genshin Impact game")]
+            for f, exe in zip(folders[1:], ("StarRail.exe", "GenshinImpact.exe")):
+                os.makedirs(f)
+                open(os.path.join(f, exe), "w").close()
+            self.assertEqual(installed("GenshinImpact.exe", folders), os.path.join(folders[2], "GenshinImpact.exe"))
+            self.assertIsNone(installed("YuanShen.exe", folders))
+            self.assertIsNone(installed("", folders))
+
+
+class Files(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = os.path.join(tmp.name, "Absolute Subs")
+        for name, value in (("USER", self.folder), ("FILE", os.path.join(self.folder, "config.json"))):
+            p = mock.patch.object(config, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_only_changes_are_kept(self):
+        self.assertEqual(config.load(), config.DEFAULTS)
+        self.assertEqual(config.changed_at(), 0)
+        config.save(nickname="Зоя", text_scale=1.2)
+        config.save(text_scale=1.1)
+        with open(config.FILE, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh), {"nickname": "Зоя", "text_scale": 1.1})
+        self.assertEqual(config.load(), dict(config.DEFAULTS, nickname="Зоя", text_scale=1.1))
+        config.save("starrail", background=True)             # only in this game
+        config.save("starrail", text_scale=1.3)
+        self.assertEqual([(c["background"], c["text_scale"], c["nickname"]) for c in map(config.load, ("genshin", "starrail", None))],
+                         [(False, 1.1, "Зоя"), (True, 1.3, "Зоя"), (False, 1.1, "Зоя")])
+        config.save(games=["something else"])                # (whoever writes that into the file)
+        self.assertFalse(config.load("starrail")["background"])
+        config.save("starrail", background=True)
+        self.assertTrue(config.load("starrail")["background"])
+        self.assertGreater(config.changed_at(), 0)
+
+    def test_a_broken_file_does_no_harm(self):
+        os.makedirs(self.folder)
+        with open(config.FILE, "w") as fh:
+            fh.write("{ not json")
+        with mock.patch("builtins.print"):
+            self.assertEqual(config.load(), config.DEFAULTS)
+        config.save(nickname="Zoe")
+        self.assertEqual(config.load()["nickname"], "Zoe")
+
+    def test_the_log_keeps_the_time_before(self):
+        path = os.path.join(self.folder, "absolute-subs.log")
+        for text in ("first", "second"):
+            log = Log(path)
+            print(text, file=log)
+            log._file.close()
+        with open(path) as new, open(path[:-4] + ".old.log") as old:
+            self.assertRegex(new.read(), r"^\d\d:\d\d:\d\d  second\n$")
+            self.assertRegex(old.read(), r"^\d\d:\d\d:\d\d  first\n$")
+
+
+if __name__ == "__main__":
+    unittest.main()
