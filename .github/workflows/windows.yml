@@ -1,4 +1,5 @@
-# Builds the program and its installer on a real Windows and tries both. A tag like v1.2.0 publishes them.
+# Builds the program and its installer on a real Windows and tries both.
+# To publish a version: Actions, Windows, Run workflow, tick "publish". (A tag like v1.2.0 does the same.)
 name: Windows
 on:
   push:
@@ -7,6 +8,11 @@ on:
     paths-ignore: ["data/**", "docs/**", "**.md"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish this version for everybody
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -17,6 +23,8 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 40
+    env:
+      RELEASE: ${{ (startsWith(github.ref, 'refs/tags/v') || (inputs.publish && github.ref == 'refs/heads/main')) && !github.event.repository.private }}
     defaults:
       run:
         shell: powershell
@@ -78,20 +86,24 @@ jobs:
             pictures
       # Signed by GitHub: these very files were built here, from this source (gh attestation verify)
       - name: Where the files come from
-        if: startsWith(github.ref, 'refs/tags/v') && !github.event.repository.private
+        if: env.RELEASE == 'true'
         uses: actions/attest@v4
         with:
           subject-path: dist/Absolute-Subs-*.*
       - name: Publish
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.RELEASE == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/Absolute-Subs-Setup.exe dist/Absolute-Subs-Portable.zip --verify-tag --title "Absolute Subs ${GITHUB_REF_NAME#v}" \
-            --notes-file installer/release.md --generate-notes
+          version=$(python -c "import absolutesubs; print(absolutesubs.__version__)" | tr -d '\r')
+          publish() {
+            gh release create "v$version" dist/Absolute-Subs-Setup.exe dist/Absolute-Subs-Portable.zip "$@" \
+              --title "Absolute Subs $version" --notes-file installer/release.md --generate-notes
+          }
+          publish --target "$GITHUB_SHA" || publish
           # those who have an older version are told about this one
           git fetch -q origin main && git checkout -q -B main origin/main
-          python tools/make_index.py "${GITHUB_REF_NAME#v}"
-          git -c user.name=github-actions -c user.email=actions@github.com commit -q -m "Version ${GITHUB_REF_NAME#v} is out" data/index.json
+          python tools/make_index.py "$version"
+          git -c user.name=github-actions -c user.email=actions@github.com commit -q -m "Version $version is out" data/index.json
           git push -q origin main
