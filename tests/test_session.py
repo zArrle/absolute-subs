@@ -13,7 +13,7 @@ from test_data import DATA, load
 from absolutesubs import config, words
 from absolutesubs.overlay import Overlay
 from absolutesubs.session import Ear, GameFollower, Log, listener
-from absolutesubs.tray import Sessions
+from absolutesubs.tray import Sessions, Tray
 from absolutesubs.window import installed
 
 
@@ -180,8 +180,33 @@ class Words(unittest.TestCase):
         with mock.patch.dict(words.DE):
             del words.DE["size"]
             w = self.in_windows(0x0407)
-        self.assertEqual((w["size"], w["language"]), ("Size", "Sprache"))
+        self.assertEqual((w["size"], w["quit"]), ("Size", "Beenden"))
         self.assertEqual(words.of(None), words.EN)
+
+    def test_chosen_in_the_settings_window(self):
+        with mock.patch("absolutesubs.words.language", return_value="RU"):                # (the one of Windows)
+            for chosen, there in (("JP", "JP"), ("EN", "EN"), ("", "RU"), (None, "RU"), ("Klingon", "RU")):
+                with self.subTest(chosen):
+                    self.assertEqual(words.chosen({"window_language": chosen}), there)
+            self.assertEqual(words.chosen({}), "RU")
+            with mock.patch("absolutesubs.config.load", return_value={"window_language": "KR"}):
+                self.assertEqual(words.of_program(), words.WORDS["KR"])
+        self.assertEqual(config.DEFAULTS["window_language"], "")
+
+    def test_the_icon_follows(self):
+        """...within the two seconds between two looks for a game, or when its menu is opened."""
+        icon = Tray.__new__(Tray)
+        icon.words, icon.changed, at, now = words.EN, 1, [1], [words.EN]
+        with mock.patch("absolutesubs.config.changed_at", lambda: at[0]), \
+                mock.patch("absolutesubs.words.of_program", side_effect=lambda: now[0]) as read:
+            self.assertFalse(icon._other_words())
+            self.assertEqual(read.call_count, 0)                        # the file isn't read unless it was written
+            at[0], now[0] = 2, words.JP
+            self.assertTrue(icon._other_words())
+            self.assertEqual(icon.words, words.JP)
+            self.assertFalse(icon._other_words())
+            at[0] = 3                                                   # something else was changed
+            self.assertFalse(icon._other_words())
 
     def test_said_in_the_language_of_the_texts(self):
         out, rounds = mock.Mock(), iter((False, False, True))

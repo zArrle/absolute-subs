@@ -41,7 +41,8 @@ def newest_log():
 
 DEFAULTS = {
     # in the settings window
-    "text_language": "",          # empty = the one the game is set to
+    "window_language": "",        # of the program's own windows: EN, RU, JP...; empty = the one of Windows
+    "text_language": "",          # of the subtitles; empty = the one the game is set to
     "show_speaker": True,         # the character's name above the text
     "text_scale": 1.0,            # 1.0 = the size of the game's own subtitles
     "nickname": "",               # what the characters call you; empty = Traveler, Trailblazer

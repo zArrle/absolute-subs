@@ -58,8 +58,9 @@ You need Windows 10 or 11 (64-bit).
 ## While you play
 
 - **Ctrl+Alt+S** hides the subtitles and brings them back.
-- **Settings:** click the icon beside the clock (not there? It's behind the small arrow **^**). There you choose the language, the
-  size, whether names and the lines of ordinary enemies are shown, a dark strip behind the words, and whether it starts with Windows.
+- **Settings:** click the icon beside the clock (not there? It's behind the small arrow **^**). There you choose the language of
+  the subtitles, their size, whether names and the lines of ordinary enemies are shown, a dark strip behind the words, and
+  whether it starts with Windows. The globe at the top changes the language of the window itself.
 - **Switch it off completely:** right-click the same icon, then *Quit*. To start it again, open *Absolute Subs* in the Start menu.
 
 ## Remove it

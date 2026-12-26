@@ -126,7 +126,7 @@ def forget_notices():
 class Tray:
     def __init__(self, show_settings=False, tell=False):
         """tell: say in a corner of the screen that it is waiting now."""
-        self.words = words.of_windows()
+        self.words, self.changed = words.of_program(), config.changed_at()
         self.u, self.s, k = _libraries()
         self.sessions = Sessions(lambda: find_processes(GAMES), lambda game: start("--session", game))
         self.asked = 0.0                                     # when the settings were asked for the last time
@@ -155,6 +155,13 @@ class Tray:
     def _state(self):
         return self.words["on" if self.sessions.running else "wait"]
 
+    def _other_words(self):
+        """True if another language has been chosen in the settings window."""
+        at, before = config.changed_at(), self.words
+        if at != self.changed:
+            self.changed, self.words = at, words.of_program()
+        return self.words != before
+
     def _show_icon(self):
         for _ in range(10):                                  # right after Windows starts it may not take it yet
             if self._icon(0, 1 | 2 | 4, message=WM_ICON, icon=self.icon, tip=f"Absolute Subs\n{self._state()}"):
@@ -164,10 +171,11 @@ class Tray:
     def _message(self, hwnd, message, w, l):
         try:
             if message == WM_TIMER:
-                if self.sessions.look():
+                other_words, changed = self._other_words(), self.sessions.look()
+                if other_words or changed:
                     self._icon(1, 4, tip=f"Absolute Subs\n{self._state()}")
-                    if self.sessions.failed:
-                        self._icon(1, 0x10, info=self.words["failed"], title="Absolute Subs", info_flags=2)
+                if changed and self.sessions.failed:
+                    self._icon(1, 0x10, info=self.words["failed"], title="Absolute Subs", info_flags=2)
                 return 0
             if message == WM_ICON and l in (WM_LBUTTONUP, WM_RBUTTONUP):
                 self._settings() if l == WM_LBUTTONUP else self._menu()
@@ -200,6 +208,7 @@ class Tray:
             start("--settings")
 
     def _menu(self):
+        self._other_words()
         m = self.u.CreatePopupMenu()
         self.u.AppendMenuW(m, 1, 0, self._state())           # grey: just says how things are
         self.u.AppendMenuW(m, 0x800, 0, None)

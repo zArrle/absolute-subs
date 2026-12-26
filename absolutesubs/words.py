@@ -1,6 +1,8 @@
 """The words of the program's own windows, and what it says in the game. Those of the subtitles come from the games."""
 import sys
 
+from . import config
+
 LANGUAGES = {"EN": "English", "RU": "Русский", "DE": "Deutsch", "FR": "Français", "ES": "Español", "PT": "Português",
              "IT": "Italiano", "TR": "Türkçe", "ID": "Bahasa Indonesia", "TH": "ภาษาไทย", "VI": "Tiếng Việt",
              "KR": "한국어", "JP": "日本語", "CHS": "简体中文", "CHT": "繁體中文"}
@@ -15,7 +17,7 @@ EN = {
     "hint": "Click the icon beside the clock for the settings.",
     "failed": "The subtitles have stopped because of an error. The log tells what happened.",
     "new": "Version {} is out",
-    "language": "Language",
+    "language": "Subtitle language",
     "as_game": "As in the game",
     "size": "Size",
     "names": "Show who is speaking",
@@ -40,7 +42,7 @@ RU = {
     "hint": "Настройки откроются по щелчку на значок у часов.",
     "failed": "Субтитры остановились из-за ошибки. Что случилось, написано в журнале.",
     "new": "Вышла версия {}",
-    "language": "Язык",
+    "language": "Язык субтитров",
     "as_game": "Как в игре",
     "size": "Размер",
     "names": "Показывать, кто говорит",
@@ -65,7 +67,7 @@ DE = {
     "hint": "Ein Klick auf das Symbol neben der Uhr öffnet die Einstellungen.",
     "failed": "Die Untertitel wurden wegen eines Fehlers beendet. Was passiert ist, steht im Protokoll.",
     "new": "Version {} ist da",
-    "language": "Sprache",
+    "language": "Sprache der Untertitel",
     "as_game": "Wie im Spiel",
     "size": "Größe",
     "names": "Anzeigen, wer spricht",
@@ -90,7 +92,7 @@ FR = {
     "hint": "Clique sur l'icône à côté de l'horloge pour ouvrir les paramètres.",
     "failed": "Les sous-titres se sont arrêtés à cause d'une erreur. Le journal explique ce qui s'est passé.",
     "new": "Version {} disponible",
-    "language": "Langue",
+    "language": "Langue des sous-titres",
     "as_game": "Comme dans le jeu",
     "size": "Taille",
     "names": "Afficher qui parle",
@@ -115,7 +117,7 @@ ES = {
     "hint": "Haz clic en el icono junto al reloj para abrir la configuración.",
     "failed": "Los subtítulos se detuvieron por un error. El registro explica qué pasó.",
     "new": "Versión {} disponible",
-    "language": "Idioma",
+    "language": "Idioma de los subtítulos",
     "as_game": "Como en el juego",
     "size": "Tamaño",
     "names": "Mostrar quién habla",
@@ -140,7 +142,7 @@ PT = {
     "hint": "Clique no ícone ao lado do relógio para abrir as configurações.",
     "failed": "As legendas pararam por causa de um erro. O log mostra o que aconteceu.",
     "new": "Versão {} disponível",
-    "language": "Idioma",
+    "language": "Idioma das legendas",
     "as_game": "Como no jogo",
     "size": "Tamanho",
     "names": "Mostrar quem está falando",
@@ -165,7 +167,7 @@ IT = {
     "hint": "Fai clic sull'icona accanto all'orologio per aprire le impostazioni.",
     "failed": "I sottotitoli si sono interrotti per un errore. Il log spiega cos'è successo.",
     "new": "Versione {} disponibile",
-    "language": "Lingua",
+    "language": "Lingua dei sottotitoli",
     "as_game": "Come nel gioco",
     "size": "Dimensione",
     "names": "Mostra chi parla",
@@ -190,7 +192,7 @@ TR = {
     "hint": "Ayarlar için saatin yanındaki simgeye tıkla.",
     "failed": "Altyazılar bir hata yüzünden durdu. Ne olduğu günlükte yazıyor.",
     "new": "{} sürümü çıktı",
-    "language": "Dil",
+    "language": "Altyazı dili",
     "as_game": "Oyundaki gibi",
     "size": "Boyut",
     "names": "Kimin konuştuğunu göster",
@@ -215,7 +217,7 @@ ID = {
     "hint": "Klik ikon di sebelah jam untuk membuka pengaturan.",
     "failed": "Subtitle berhenti karena ada error. Detailnya ada di log.",
     "new": "Versi {} sudah rilis",
-    "language": "Bahasa",
+    "language": "Bahasa subtitle",
     "as_game": "Seperti di game",
     "size": "Ukuran",
     "names": "Tampilkan siapa yang bicara",
@@ -240,7 +242,7 @@ TH = {
     "hint": "คลิกไอคอนข้างนาฬิกาเพื่อเปิดการตั้งค่า",
     "failed": "ซับไตเติลหยุดทำงานเพราะเกิดข้อผิดพลาด ดูรายละเอียดได้ในไฟล์บันทึก",
     "new": "เวอร์ชัน {} ออกแล้ว",
-    "language": "ภาษา",
+    "language": "ภาษาซับไตเติล",
     "as_game": "เหมือนในเกม",
     "size": "ขนาด",
     "names": "แสดงชื่อคนพูด",
@@ -265,7 +267,7 @@ VI = {
     "hint": "Nhấp vào biểu tượng cạnh đồng hồ để mở cài đặt.",
     "failed": "Phụ đề đã dừng do lỗi. Xem nhật ký để biết chuyện gì đã xảy ra.",
     "new": "Đã có phiên bản {}",
-    "language": "Ngôn ngữ",
+    "language": "Ngôn ngữ phụ đề",
     "as_game": "Như trong game",
     "size": "Cỡ chữ",
     "names": "Hiện tên người nói",
@@ -290,7 +292,7 @@ KR = {
     "hint": "시계 옆 아이콘을 클릭하면 설정이 열려요.",
     "failed": "오류가 생겨 자막이 멈췄어요. 자세한 내용은 로그에 있어요.",
     "new": "{} 버전이 나왔어요",
-    "language": "언어",
+    "language": "자막 언어",
     "as_game": "게임과 동일",
     "size": "글자 크기",
     "names": "말하는 캐릭터 이름 표시",
@@ -315,7 +317,7 @@ JP = {
     "hint": "時計の横のアイコンをクリックすると、設定が開きます。",
     "failed": "エラーが発生したため、字幕が停止しました。詳しくはログをご覧ください。",
     "new": "バージョン {} が出ました",
-    "language": "言語",
+    "language": "字幕の言語",
     "as_game": "ゲームと同じ",
     "size": "文字サイズ",
     "names": "話し手の名前を表示",
@@ -340,7 +342,7 @@ CHS = {
     "hint": "点击时钟旁的图标即可打开设置。",
     "failed": "出现错误，字幕已停止。详情请查看日志。",
     "new": "新版本 {} 已发布",
-    "language": "语言",
+    "language": "字幕语言",
     "as_game": "跟随游戏",
     "size": "字幕大小",
     "names": "显示说话人的名字",
@@ -365,7 +367,7 @@ CHT = {
     "hint": "點一下時鐘旁的圖示就能開啟設定。",
     "failed": "發生錯誤，字幕已停止。詳情請查看記錄檔。",
     "new": "新版本 {} 已推出",
-    "language": "語言",
+    "language": "字幕語言",
     "as_game": "與遊戲相同",
     "size": "字幕大小",
     "names": "顯示說話者的名字",
@@ -407,3 +409,13 @@ def of(code):
 
 def of_windows():
     return of(language())
+
+
+def chosen(cfg=None):
+    """The language of the program's own windows: the one chosen in the settings window, or else that of Windows."""
+    code = (config.load() if cfg is None else cfg).get("window_language")
+    return code if code in WORDS else language()
+
+
+def of_program():
+    return of(chosen())

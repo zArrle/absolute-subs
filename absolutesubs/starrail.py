@@ -58,9 +58,7 @@ class StarRailRenderer(Renderer):
         return max(6, _px(size))
 
     def _advance(self, ch, kind):
-        if "em" not in self._big:
-            self._big["em"] = self._load(self.font_path, 1000)
-        return _px(self._big["em"].getlength(ch) * self.size[kind] / 1000)
+        return _px(self._plain_advance(ch, self.size[kind]))
 
     def _pen(self, width):
         return math.floor(self.cx - width / 2)

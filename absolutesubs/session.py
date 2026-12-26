@@ -342,5 +342,5 @@ def main(with_console=False, gone=6.0, quiet=False, program=None):
         traceback.print_exc()
         ok = False
     if not ok and not quiet and not with_console:
-        tell(f"{words.of_windows()['failed']}\n\n{log}")
+        tell(f"{words.of_program()['failed']}\n\n{log}")
     return 0 if ok else 1

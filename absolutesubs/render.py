@@ -135,8 +135,10 @@ class Renderer:
 
     @staticmethod
     def _load(path, size):
+        """With Pillow's plain engine: we place the letters one by one, and the other one, which not every computer has,
+        would give a Thai mark by itself a dotted circle to stand on."""
         try:
-            return ImageFont.truetype(path, size) if path else ImageFont.load_default(size)
+            return ImageFont.truetype(path, size, layout_engine=ImageFont.Layout.BASIC) if path else ImageFont.load_default(size)
         except Exception:
             return ImageFont.load_default(size)
 
@@ -146,10 +148,16 @@ class Renderer:
         return self._big[kind]
 
     # ---------- layout ----------
+    def _plain_advance(self, ch, size):
+        """The one that the font gives to this character. (Asked for small letters, Pillow rounds it to whole pixels.)"""
+        if "em" not in self._big:
+            self._big["em"] = self._load(self.font_path, 1000)
+        return self._big["em"].getlength(ch) * size / 1000
+
     def _advance(self, ch, kind):
         """How far the pen moves after a character, the way the game lays them out."""
         extra = (NAME_TRACKING if kind == "name" else TEXT_TRACKING) * self.size[kind]
-        return self.fonts[kind].getlength(ch) + (0.0 if ch == " " else extra)
+        return self._plain_advance(ch, self.size[kind]) + (0.0 if ch == " " else extra)
 
     def _advances(self, text, kind):
         cache = self._adv_cache.setdefault(kind, {})

@@ -1,4 +1,5 @@
 """The settings window. Every change is saved at once, and subtitles on the screen follow it."""
+import math
 import os
 import random
 import sys
@@ -62,7 +63,7 @@ def scene(w, h, night=False):
         im.paste((236, 236, 255), mask=stars.resize((w, h), Image.BOX))
     else:
         glow = Image.new("L", (w, h), 0)
-        ImageDraw.Draw(glow).ellipse([w * 0.66, h * 0.12, w * 0.66 + h * 0.3, h * 0.42], fill=255)
+        ImageDraw.Draw(glow).ellipse([w * 0.55, h * 0.12, w * 0.55 + h * 0.3, h * 0.42], fill=255)
         im.paste((255, 214, 170), mask=glow.filter(ImageFilter.GaussianBlur(h * 0.07)).point(lambda v: v * 3 // 5))
         im.paste((255, 238, 212), mask=glow.filter(ImageFilter.GaussianBlur(h * 0.006)))
     for k, colour in enumerate(hills):
@@ -78,10 +79,29 @@ def scene(w, h, night=False):
     return im
 
 
+def globe(back, name, font, f, lit=False):
+    """The button for the language of the window, on this piece of the picture: a globe and the language in its own
+    words, so everybody finds it, whatever the rest is written in."""
+    (w, h), S, ink = back.size, 4, (236, 229, 216)
+    big = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    d.rounded_rectangle([0, 0, w * S - 1, h * S - 1], h * S // 2, fill=(20, 22, 32, 225 if lit else 150))
+    r, x, y, line = 6 * f * S, 16 * f * S, h * S / 2, max(S, round(1.1 * f * S))
+    for wide in (r, r * 0.45):
+        d.ellipse([x - wide, y - r, x + wide, y + r], outline=ink, width=line)
+    d.line([x - r, y, x + r, y], fill=ink, width=line)
+    x, r = (w - 14 * f) * S, 3.4 * f * S
+    d.polygon([(x - r, y - r / 2), (x + r, y - r / 2), (x, y + r / 2)], fill=(230, 180, 80))
+    out = back.convert("RGBA")
+    out.alpha_composite(big.resize((w, h), Image.LANCZOS))
+    ImageDraw.Draw(out).text((round(28 * f), h / 2), name, font=font, fill=ink, anchor="lm")
+    return out.convert("RGB")
+
+
 class Window:
     def __init__(self):
         enable_dpi_awareness()
-        self.words, self.language, self.cfg = words.of_windows(), words.language(), config.load()
+        self.cfg = config.load()
         r = self.root = tk.Tk()
         r.withdraw()
         r.configure(bg=BACK)
@@ -91,23 +111,33 @@ class Window:
         icon = icon if sys.platform == "win32" and os.path.exists(icon) else None
         if icon:
             r.iconbitmap(default=icon)
-        self.font = (FAMILY.get(self.language, "Segoe UI"), 10)
         self.games = games_here()
-        size = int(W * f), int((SCENES if len(self.games) > 1 else SCENE) * f)
-        self._scenes = [scene(*size, night=game == "starrail") for game, _ in self.games]
-        self.preview = tk.Label(r, bd=0, bg=BACK)
+        self._scenes, self._images, self.body = [], {}, None
+        self.preview = tk.Label(r, bd=0, bg=BACK, takefocus=True)
         self.preview.pack()
-        self._images = {}
-        self.rows = tk.Frame(r, bg=BACK)
-        self.rows.pack(fill="x", padx=int(LEFT * f), pady=(int(10 * f), int(4 * f)))
-        self._build()
-        self._draw()
+        self.lit = False                         # the globe on it, under the pointer
+        for event in ("<Motion>", "<Leave>", "<Button-1>"):
+            self.preview.bind(event, self._over_globe)
+        for event, lit in (("<FocusIn>", True), ("<FocusOut>", False)):
+            self.preview.bind(event, lambda _, lit=lit: self._light(lit))
+        for event in ("<space>", "<Return>", "<Down>"):
+            self.preview.bind(event, self._offer)
+        self.menu, self.marked = tk.Menu(r, tearoff=False, bd=0, relief="flat"), tk.StringVar(r)
+        for code, name in words.LANGUAGES.items():
+            self.menu.add_radiobutton(label=name, value=code, variable=self.marked,
+                                      command=lambda code=code: self._choose(code))
+        self._speak(words.chosen(self.cfg))
         r.update_idletasks()                     # only now is its frame made: with everything in it, so never tiny
         if icon:
             self._dress(icon)
+        over = r.winfo_reqheight() - self._room()
+        if over > 0:                             # a low screen: the pictures give way
+            w, h = self._scenes[0].size
+            self._paint(max(h * 2 // 3, h - math.ceil(over / len(self.games))))
+            self._draw()
+            r.update_idletasks()
         self.size = w, h = r.winfo_reqwidth(), r.winfo_reqheight()
-        self.place = f"{w}x{h}+{(r.winfo_screenwidth() - w) // 2}+{max(0, (r.winfo_screenheight() - h) // 2 - int(20 * f))}"
-        r.geometry(self.place)
+        self._stand((r.winfo_screenwidth() - w) // 2, max(0, (r.winfo_screenheight() - h) // 2 - int(20 * f)))
         r.title("Absolute Subs")                 # (only now can it be found, by a second click on the icon: see main)
         r.deiconify()
         r.attributes("-topmost", True)           # over the game and everything else, whoever has the keyboard now...
@@ -115,6 +145,26 @@ class Window:
         r.after(50, r.focus_force)
         r.after(600, lambda: r.attributes("-topmost", False))    # ...but it doesn't have to stay there
         r.bind("<Map>", lambda e: e.widget is r and r.after(50, self._whole))
+
+    def _room(self):
+        """How high it may be: the screen without the taskbar and the window's own title."""
+        height = self.root.winfo_screenheight()
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes as wt
+
+            free = wt.RECT()
+            if ctypes.WinDLL("user32").SystemParametersInfoW(0x30, 0, ctypes.byref(free), 0):
+                height = free.bottom - free.top
+        return height - int(32 * self.f)
+
+    def _paint(self, h):
+        """The evening and the night, this high."""
+        self._scenes = [scene(int(W * self.f), h, night=game == "starrail") for game, _ in self.games]
+
+    def _stand(self, x, y):
+        self.place = "{}x{}+{}+{}".format(*self.size, x, y)
+        self.root.geometry(self.place)
 
     def _whole(self):
         """Whenever it has been shown: a window that had been put away could come back with nothing but its title."""
@@ -139,6 +189,70 @@ class Window:
         for which, size in ((0, 16), (1, 24)):
             n = round(size * self.f)
             u.SendMessageW(hwnd, 0x80, which, u.LoadImageW(None, icon, 1, n, n, 0x10))
+
+    # ---------- the language of the window ----------
+    def _speak(self, language):
+        """Everything in it, in this language."""
+        f = self.f
+        self.language, self.words = language, words.of(language)
+        self.font = (FAMILY.get(language, "Segoe UI"), 10)
+        if self.body:
+            self.body.destroy()
+        self._images.clear()
+        self.body = tk.Frame(self.root, bg=BACK)
+        self.body.pack(fill="both")
+        self.rows = tk.Frame(self.body, bg=BACK)
+        self.rows.pack(fill="x", padx=int(LEFT * f), pady=(int(10 * f), int(4 * f)))
+        self._build()
+        if not self._scenes:
+            self._paint(int((SCENES if len(self.games) > 1 else SCENE) * f))
+        self._draw()
+
+    def _put_globe(self, whole):
+        """...on the picture; where it is goes into self.button."""
+        f, name = self.f, words.LANGUAGES[self.language]
+        font = self._font(self.games[0][1], self.language, name)
+        font = ImageFont.truetype(font, round(11.5 * f)) if font else ImageFont.load_default(round(11 * f))
+        w, h = int(font.getlength(name)) + int(53 * f), int(24 * f)
+        x, y = whole.width - int(10 * f) - w, int(8 * f)
+        self.button = x, y, x + w, y + h
+        whole.paste(globe(whole.crop(self.button), name, font, f, self.lit), (x, y))
+
+    def _light(self, lit):
+        if lit != self.lit:
+            self.lit = lit
+            self._show()
+
+    def _over_globe(self, e):
+        """The pointer has moved over the picture above, or clicked there."""
+        x0, y0, x1, y1 = self.button
+        there = x0 <= e.x < x1 and y0 <= e.y < y1 and e.type != tk.EventType.Leave
+        self.preview.config(cursor="hand2" if there else "")
+        self._light(there)
+        if there and e.type == tk.EventType.ButtonPress:
+            self._offer()
+
+    def _offer(self, _=None):
+        """All of them, each in its own words."""
+        self.marked.set(self.language)
+        self.menu.config(bg=FIELD, fg=TEXT, activebackground=GOLD, activeforeground=BACK, selectcolor=GOLD, font=self.font)
+        try:
+            self.menu.tk_popup(self.preview.winfo_rootx() + self.button[0],
+                               self.preview.winfo_rooty() + self.button[3] + int(2 * self.f))
+        finally:
+            self.menu.grab_release()
+
+    def _choose(self, language):
+        """The one of Windows is followed again when it is chosen here."""
+        self.lit = False
+        if language == self.language:
+            return self._show()
+        self._keep(window_language="" if language == words.language() else language)
+        self._speak(language)
+        r = self.root
+        r.update_idletasks()
+        self.size = r.winfo_reqwidth(), r.winfo_reqheight()
+        self._stand(r.winfo_x(), r.winfo_y())
 
     # ---------- rows ----------
     def _row(self, key):
@@ -234,7 +348,7 @@ class Window:
 
             self._switch(self._row("windows"), startup.with_windows(), startup.set_with_windows)
         # the bottom
-        foot = tk.Frame(self.root, bg=BACK)
+        foot = tk.Frame(self.body, bg=BACK)
         foot.pack(fill="x", padx=int(LEFT * f), pady=(int(6 * f), int(16 * f)))
         small = (self.font[0], 9)
         tk.Label(foot, text=self.words["hello"], bg=BACK, fg=DIM, font=small, justify="left").pack(side="left")
@@ -318,9 +432,7 @@ class Window:
         k = w / 1080.0                   # as if the middle of the game's picture were shown
         who, sample = self.words["sample_who"], self.words["sample"]
         for n, ((game, exe), back) in enumerate(zip(self.games, self._scenes)):
-            font = find_font(self.cfg, exe, self.cfg["text_language"] or "EN")
-            if font and not has_letters(font, who + sample):          # (the sample is in the language of Windows)
-                font = find_font(self.cfg, exe, self.language)
+            font = self._font(exe, self.cfg["text_language"] or "EN", who + sample)
             strip = LOOKS[game](config.of(self.cfg, game), font, w, 3 * h, k, int(1.7 * h)).render(
                 [{"speaker": who, "text": sample, "battle": True}])
             box = strip.getbbox() or (0, 0, w, h)
@@ -331,16 +443,30 @@ class Window:
                 name = ImageFont.truetype(font, int(10.5 * self.f)) if font else ImageFont.load_default(int(10 * self.f))
                 ImageDraw.Draw(shot).text((int(14 * self.f), int(9 * self.f)), NAMES[game], font=name, fill=(236, 229, 216, 200))
             whole.paste(shot.convert("RGB"), (0, n * h))
-        self._images["preview"] = ImageTk.PhotoImage(whole, master=self.root)
+        self.picture = whole
+        self._show()
+
+    def _show(self):
+        self.shown = self.picture.copy()
+        self._put_globe(self.shown)
+        self._images["preview"] = ImageTk.PhotoImage(self.shown, master=self.root)
         self.preview.config(image=self._images["preview"])
 
-    def _save(self, game=None, **changes):
+    def _font(self, exe, language, text):
+        """The font of the subtitles; if it can't write this (which is in the language of the window), another one."""
+        fonts = [find_font(self.cfg, exe, language), find_font(self.cfg, exe, self.language), find_font({}, None, self.language)]
+        return next((x for x in fonts if x and has_letters(x, text)), fonts[0])
+
+    def _keep(self, game=None, **changes):
         """game: only in this one"""
         config.change(self.cfg, game, changes)
         try:
             config.save(game, **changes)
         except OSError as e:
             print(f"couldn't save the settings: {e}")
+
+    def _save(self, game=None, **changes):
+        self._keep(game, **changes)
         self._draw()
 
 
