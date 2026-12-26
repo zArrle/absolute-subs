@@ -94,6 +94,10 @@ The subtitles are drawn in a see-through window of its own on top of the game.
 
 You don't have to take our word for it:
 
+- **Nearly 70 antivirus programs found nothing in it.** VirusTotal's reports on version 1.2.0:
+  [the installer, 0 of 69](https://www.virustotal.com/gui/file/1cb54960079f82636d412a902669619ab963287ab65720eb4c439035eb752d83), [the zip, 0 of 66](https://www.virustotal.com/gui/file/b4838b3a680816ced64b453f9704d38a9badbb51454904175116c48e2a5f78af).
+  The long number at the top of a report is the file's fingerprint (SHA-256). The same one stands beside the file on the
+  [release page](https://github.com/zArrle/absolute-subs/releases/tag/v1.2.0), so this is the very file you download.
 - **All of the source is here**, and the installer is built from it by GitHub, not on somebody's computer. Every build can
   be seen under [Actions](https://github.com/zArrle/absolute-subs/actions), with everything it did.
 - **GitHub signs where the file comes from.** With the [GitHub CLI](https://cli.github.com) you can check that yours was

@@ -68,6 +68,7 @@
 
 不用光听我们说，你可以自己查：
 
+- **将近 70 款杀毒软件都没有查出问题**。1.2.0 版的 VirusTotal 报告：[安装程序 0/69](https://www.virustotal.com/gui/file/1cb54960079f82636d412a902669619ab963287ab65720eb4c439035eb752d83)、[免安装版 0/66](https://www.virustotal.com/gui/file/b4838b3a680816ced64b453f9704d38a9badbb51454904175116c48e2a5f78af)。报告顶部那串长字符是文件的指纹（SHA-256），[发布页](https://github.com/zArrle/absolute-subs/releases/tag/v1.2.0)上文件旁边显示的也是同一串，说明查的就是你下载的那个文件。
 - **源代码全都在这里**，安装程序是 GitHub 用这些代码构建的，不是在谁的电脑上做出来的。每次构建都能在 [Actions](https://github.com/zArrle/absolute-subs/actions) 里看到，每一步做了什么都有记录。
 - **文件从哪来，有 GitHub 签名为证**。用 [GitHub CLI](https://cli.github.com) 可以验证你的文件是在这里构建的，而且之后没有被改动过：`gh attestation verify Absolute-Subs-Setup.exe -R zArrle/absolute-subs`
 - **不需要管理员权限**，只待在你自己的两个文件夹里：`%LOCALAPPDATA%\Programs\Absolute Subs` 和 `%LOCALAPPDATA%\Absolute Subs`。卸载时两个都会删掉。

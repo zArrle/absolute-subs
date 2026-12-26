@@ -68,6 +68,7 @@ Windows 10 / 11（64ビット版）が必要です。
 
 私たちの言葉をうのみにする必要はありません。自分で確かめられます。
 
+- **70近いウイルス対策ソフトで調べて、検出はゼロでした**。バージョン 1.2.0 の VirusTotal レポート：[インストーラー 0/69](https://www.virustotal.com/gui/file/1cb54960079f82636d412a902669619ab963287ab65720eb4c439035eb752d83)、[インストール不要版 0/66](https://www.virustotal.com/gui/file/b4838b3a680816ced64b453f9704d38a9badbb51454904175116c48e2a5f78af)。レポートの上のほうにある長い文字列はファイルの指紋（SHA-256）です。[リリースページ](https://github.com/zArrle/absolute-subs/releases/tag/v1.2.0)のファイルの横にも同じものが表示されるので、検査したのがダウンロードするファイルそのものだとわかります。
 - **ソースコードはすべてここにあります**。インストーラーは、誰かのPCではなく GitHub がこのソースからビルドしています。どのビルドも、何をしたかまで含めて [Actions](https://github.com/zArrle/absolute-subs/actions) で見られます。
 - **ファイルの出どころは GitHub の署名でわかります**。[GitHub CLI](https://cli.github.com) を使えば、手元のファイルがここでビルドされたもので、その後変更されていないことを確認できます：`gh attestation verify Absolute-Subs-Setup.exe -R zArrle/absolute-subs`
 - **管理者権限はいりません**。使うのは自分のユーザーフォルダーの中の2か所だけです：`%LOCALAPPDATA%\Programs\Absolute Subs` と `%LOCALAPPDATA%\Absolute Subs`。アンインストールすると両方とも消えます。

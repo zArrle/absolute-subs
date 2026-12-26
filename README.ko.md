@@ -68,6 +68,7 @@ Windows 10 또는 11(64비트)이 필요해요.
 
 저희 말만 믿으실 필요는 없어요. 직접 확인할 수 있거든요.
 
+- **70개 가까운 백신으로 검사했는데 아무것도 나오지 않았어요.** 버전 1.2.0의 VirusTotal 보고서: [설치 파일 0/69](https://www.virustotal.com/gui/file/1cb54960079f82636d412a902669619ab963287ab65720eb4c439035eb752d83), [무설치 버전 0/66](https://www.virustotal.com/gui/file/b4838b3a680816ced64b453f9704d38a9badbb51454904175116c48e2a5f78af). 보고서 위쪽의 긴 문자열은 파일의 지문(SHA-256)이에요. [릴리스 페이지](https://github.com/zArrle/absolute-subs/releases/tag/v1.2.0)의 파일 옆에도 똑같은 문자열이 있으니, 내려받는 바로 그 파일을 검사했다는 걸 알 수 있어요.
 - **소스 코드가 전부 여기 있어요.** 설치 파일은 누군가의 PC가 아니라 GitHub에서 이 소스로 빌드돼요. 빌드마다 무엇을 했는지 [Actions](https://github.com/zArrle/absolute-subs/actions)에서 전부 볼 수 있어요.
 - **파일이 어디서 왔는지는 GitHub가 서명으로 보증해요.** [GitHub CLI](https://cli.github.com)를 쓰면 받은 파일이 여기서 빌드됐고 그 뒤로 바뀌지 않았다는 걸 확인할 수 있어요: `gh attestation verify Absolute-Subs-Setup.exe -R zArrle/absolute-subs`
 - **관리자 권한이 필요 없어요.** 내 계정의 폴더 두 곳만 써요: `%LOCALAPPDATA%\Programs\Absolute Subs`, `%LOCALAPPDATA%\Absolute Subs`. 프로그램을 제거하면 둘 다 지워져요.
