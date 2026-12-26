@@ -8,12 +8,24 @@
 --console      the same in a console window that shows what is heard
 --check        writes down whether everything works on this computer
 """
+import os
 import sys
+
+
+def one_thread():
+    """numpy would start a thread for every processor, with 32 MB of memory for each, for sums so large that we have none.
+    (Only ours is told: the browser that the settings open is not to inherit it)"""
+    if "OPENBLAS_NUM_THREADS" not in os.environ:
+        os.environ["OPENBLAS_NUM_THREADS"] = "1"
+        import numpy  # noqa: F401
+
+        del os.environ["OPENBLAS_NUM_THREADS"]
 
 
 def main(args=None):
     args = sys.argv[1:] if args is None else args
     if "--session" in args or "--with-game" in args or "--console" in args:
+        one_thread()
         from . import session
 
         # a launcher may close a stuck game just before it starts the new one: wait a little longer then
@@ -21,10 +33,12 @@ def main(args=None):
         return session.main("--console" in args, gone=60.0 if "--with-game" in args else 6.0, quiet="--session" in args,
                             program=program)
     if "--check" in args:
+        one_thread()
         from . import check
 
         return check.main()
     if "--settings" in args:
+        one_thread()
         from . import settings
 
         return settings.main()

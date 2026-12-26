@@ -19,8 +19,10 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b)
     if (m == WM_PAINT) {                      /* a sky, and a meadow below it (both.py knows the colours) */
         PAINTSTRUCT p;
         RECT r;
-        HDC d = BeginPaint(w, &p);
+        HDC screen = BeginPaint(w, &p), d = CreateCompatibleDC(screen);
         GetClientRect(w, &r);
+        /* all at once: painted row by row, now and then one row was missing on GitHub's computers */
+        HBITMAP picture = CreateCompatibleBitmap(screen, r.right, r.bottom), before = SelectObject(d, picture);
         for (int y = 0; y < r.bottom; y++) {
             int t = 255 * y / r.bottom, meadow = y * 3 > r.bottom * 2;
             RECT row = {0, y, r.right, y + 1};
@@ -30,6 +32,10 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b)
             FillRect(d, &row, c);
             DeleteObject(c);
         }
+        BitBlt(screen, 0, 0, r.right, r.bottom, d, 0, 0, SRCCOPY);
+        SelectObject(d, before);
+        DeleteObject(picture);
+        DeleteDC(d);
         EndPaint(w, &p);
         return 0;
     }

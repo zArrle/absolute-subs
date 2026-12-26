@@ -14,10 +14,12 @@ import re
 import sys
 import threading
 import time
+import traceback
 
 import numpy as np
 
-from .native import SR, Bank, agree, flat, voice
+from . import __version__, learned
+from .native import EIGHT, SR, Bank, agree, flat, voice
 
 HOP = 160                    # look at the sound every 20 ms
 QUICK = (2048, 1000)         # 0.12 s of sound against the first quarter of a second of a line
@@ -29,9 +31,10 @@ BLOCK, VOICED = 160, 0.3     # 20 ms of an evened-out line with a mean square ab
 EARLY = 480                  # a line is taken from this many samples before its first voice, if silence comes first
 KEEP = 4 * SR                # live sound kept
 PARTY, FOES = 6, 3           # characters, and enemies, whose lines are looked for all the time
-# Looks at everybody's lines: so many seconds between them, 7 times as long as a look takes, but not more than this.
-# (every other look is a long one, and a line's beginning can be seen by it for half a second)
-SCAN_EVERY, SCAN_SHARE, SCAN_LATEST = 0.08, 7, 0.22
+# Looks at everybody's lines: so many seconds between them, 22 times as long as a look takes (16 times on processors that
+# compare only four numbers at once), but not more than this: every other look is a long one, and a line's beginning can
+# be seen by it for half a second
+SCAN_EVERY, SCAN_SHARE, SCAN_LATEST = 0.08, 22 if EIGHT else 16, 0.22
 RESUME = 90.0                # a menu pauses the voice; for this long the line may still go on
 STILL = 0.12                 # a line being followed is still heard; chance rarely gives more at a known place
 FAINT = 0.17                 # where no more than this can be expected, not hearing it says nothing (a word fading away)
@@ -42,6 +45,7 @@ ASTRAY = 1100                # samples a line may jump while it is said: a game 
 # The first ones know the beginnings of what is said out in the world and in battle, the last one everything else
 LOOKS = (QUICK, 0.36, 1), (FAST, 0.23, 2), (SLOW, 0.17, 8), (SLOW, 0.17, 24)
 LEARNERS = 6                 # so many threads learn the lines, if the processor has twice as many
+BEGINNINGS = 500             # of the lines that were compared last, 16 KB each
 TIRED = 0.3                  # a look takes this much of the time until the next one: every other time is enough then
 
 BETWEEN = re.compile(r"[\W_]+")      # what stands between words
@@ -117,24 +121,26 @@ class Paused:
 
 
 class Finder:
-    def __init__(self, voices, emit, cfg, state=None, party_file=None, background=True):
+    def __init__(self, voices, emit, cfg, state=None, party_file=None, background=True, keep=None):
+        """keep: a file for what has been learned of the lines, so that it is learned once after a game update"""
         self.voices, self.emit, self.cfg = voices, emit, cfg
         self.state = state if state is not None else {}
-        self.party_file = party_file
+        self.party_file, self.keep = party_file, keep
         self.raw = np.zeros(KEEP, dtype=np.float32)
         self.n = 0                                   # samples heard so far (= end of self.raw)
         self.heard_at = time.monotonic()             # when the newest of them was heard
         self._looked, self._turn, self._effort = 0, 0, 0.0        # (effort: seconds a look for the party takes)
         self._lock = threading.Lock()
-        self._begin, self._whole = {}, collections.OrderedDict()
-        self._lead = {}                              # line -> samples of its file before its words begin
+        self._begin, self._whole = collections.OrderedDict(), collections.OrderedDict()
+        self._lead = np.full(len(voices.lines), -1, np.int32)     # samples of each line's file before its words begin
         self.following, self.paused = [], []
         self.said = {}                               # line -> start of its latest appearance
         self.finished = {}                           # words said to their end -> when they began
         self.party = []
         self._kits = collections.OrderedDict()       # who -> their lines, ready to be looked for
         self._wanted, self._background = queue.Queue(), background
-        self.learned = set()
+        self.learned, self._unread = set(), False    # (a line couldn't be read: what was learned isn't kept)
+        self._as_of = None                           # (see _now)
         self.everybody = None
         self.loud = None                             # (a bank, [(line, where in it)]): everybody's techniques
         self._found = collections.deque()            # from the thread that looks at everybody
@@ -151,9 +157,9 @@ class Finder:
     def _voice(self, i, seconds=None):
         """The sound of a line from where its words begin: some files begin with silence, and while standing idle
         somebody may first do something."""
-        file, at = self.voices.read(i), self._lead.get(i)
-        a = voice(file, seconds and seconds + (at or 0) / SR)[0]
-        if at is None:
+        file, at = self.voices.read(i), int(self._lead[i])
+        a = voice(file, seconds and seconds + max(0, at) / SR)[0]
+        if at < 0:
             at = int(self.voices.lines[i]["skip"] * SR)
             loud = np.flatnonzero(self._loud(flat(a[at:at + BEGIN], True)))
             if not len(loud):
@@ -173,14 +179,25 @@ class Finder:
 
     def begin(self, i):
         """The evened-out beginning of a line, with PAD zeros in front."""
-        h = self._begin.get(i)
-        if h is None:
-            a = self._voice(i, BEGIN / SR)
-            h = np.zeros(PAD + BEGIN + PAD, dtype=np.float32)
-            h[PAD:PAD + len(a)] = flat(a, True)
-            if len(self._begin) > 1500:
-                self._begin.clear()
-            self._begin[i] = h
+        with self._lock:
+            kept = self._begin.get(i)
+            if kept:
+                self._begin.move_to_end(i)
+        if not kept:
+            a = self._beginning(i)
+            step = max(1e-9, float(np.abs(a).max())) / 32767
+            kept = np.round(a / step).astype(np.int16), np.float32(step)
+            with self._lock:
+                self._begin[i] = kept
+                while len(self._begin) > BEGINNINGS:
+                    self._begin.popitem(last=False)
+        h = np.zeros(PAD + BEGIN + PAD, dtype=np.float32)
+        h[PAD:PAD + BEGIN] = kept[0] * kept[1]
+        return h
+
+    def _beginning(self, i):
+        a, h = flat(self._voice(i, BEGIN / SR), True), np.zeros(BEGIN, dtype=np.float32)
+        h[:len(a)] = a
         return h
 
     def early_part(self, i):
@@ -208,6 +225,9 @@ class Finder:
         except (OSError, ValueError, TypeError):
             names = []
         who = {self._mark(w): w for w in self.voices.of}
+        self._kits_file = self.keep and self.party_file and os.path.splitext(self.party_file)[0] + ".bin"
+        self._kits_kept = self._kept(self._kits_file, copy=True) or {}
+        self._kits_of = {name.rsplit(" ", 1)[0] for name in self._kits_kept}
         self.set_party([who[x] for x in names if isinstance(x, str) and x in who][:PARTY + FOES])
 
     def _foe(self, who):
@@ -242,8 +262,6 @@ class Finder:
             except queue.Empty:
                 pass
             except Exception:
-                import traceback
-
                 traceback.print_exc()
 
     def _save_party(self):
@@ -255,6 +273,12 @@ class Finder:
             except OSError:
                 pass
 
+    def _save_kits(self):
+        """What has been learned of the party for its next game: that it is there from its first moment on."""
+        mine = {self._mark(w): self._kits[w] for w in self.party if w in self._kits}
+        if mine and set(mine) != self._kits_of:
+            self._keep(self._kits_file, {f"{who} {n}": bank for who, kit in mine.items() for n, (bank, _) in enumerate(kit)})
+
     def _kit(self, who):
         """The lines of one character, ready to be looked for: [(bank, [(line, where in it)])], one for each of LOOKS"""
         ids = [i for i in self.voices.of[who] if self.voices.where[i]]
@@ -263,18 +287,25 @@ class Finder:
         # from inside a long line, whose beginning was drowned in noise; and what is only listed in the profile
         rest = [(i, a) for i in field if self.voices.lines[i]["long"] for a in range(AGAIN, LATE_START, AGAIN)]
         rest += [(i, 0) for i in ids if not self.voices.lines[i]["field"]]
-        kit, late = [], (None, None)
-        for (shape, _, _), which in zip(LOOKS, (starts, starts, starts, rest)):
+        kit, late, mark, begins = [], (None, None), self._mark(who), {}
+        for n, ((shape, _, _), which) in enumerate(zip(LOOKS, (starts, starts, starts, rest))):
+            if f"{mark} {n}" in self._kits_kept:
+                kit.append((self._kits_kept.pop(f"{mark} {n}"), which))
+                continue
             bank = Bank(*shape, len(which), half=True)
             for k, (i, a) in enumerate(which):
                 try:
                     if a and late[0] != i:
                         late = i, self.early_part(i)
-                    h = late[1][a:a + shape[0]] if a else self.begin(i)[PAD:PAD + shape[0]]
+                    if not a and i not in begins:
+                        begins[i] = self._beginning(i)
+                    h = late[1][a:] if a else begins[i]
                     if len(h) > shape[1]:
-                        bank.put(k, h)
-                except (OSError, ValueError):
+                        bank.put(k, h[:shape[0]])
+                except ValueError:
                     pass
+                except OSError:
+                    self._unread = True
             kit.append((bank, which))
         return kit
 
@@ -297,17 +328,15 @@ class Finder:
         try:
             t0 = time.monotonic()
             try:
-                self.learn_everybody()
+                known = self.learn_everybody()
             finally:
                 self.ready.set()
             if self._stop.is_set():
                 return
-            t = time.perf_counter()
-            for long_too in (False, True):
-                self.look_at_everybody(long_too)
-            t = (time.perf_counter() - t) * 1000
-            print(f"All voice lines learned: {len(self.learned)} in {time.monotonic() - t0:.1f} s; two looks at them take {t:.0f} ms")
-            seen, turn, wait = 0, 0, SCAN_EVERY
+            print(f"All voice lines {'known from last time' if known else 'learned'}: {len(self.learned)} in {time.monotonic() - t0:.1f} s")
+            if not known:                            # (the game may be starting from the same disk: nothing waits for it)
+                threading.Thread(target=self._keep_everybody, daemon=True, name="keeping what was learned").start()
+            seen, turn, wait, took = 0, 0, SCAN_EVERY, 0.0
             while not self._stop.wait(wait):
                 n = self.n
                 if n == seen or not self.state.get("game_active", True):
@@ -315,39 +344,82 @@ class Finder:
                 seen, turn, t = n, turn + 1, time.perf_counter()
                 # on a page of a menu other things are said than elsewhere. (Now and then all of them: who knows)
                 self._found.extend(self.look_at_everybody(turn % 2 == 0, self.state.get("page") if turn % 8 > 1 else None))
-                wait = max(SCAN_EVERY, min(SCAN_LATEST, SCAN_SHARE * (time.perf_counter() - t)))
+                t = time.perf_counter() - t
+                wait, took = max(SCAN_EVERY, min(SCAN_LATEST, SCAN_SHARE * t)), took + t
+                if turn == 200 and self.cfg.get("print_debug"):
+                    print(f"   (a look at everybody's lines takes {1000 * took / turn:.1f} ms)")
         except Exception:
-            import traceback
-
             traceback.print_exc()
 
-    def learn_everybody(self):
+    def learn_everybody(self, only_read=False):
         """Two banks of the lines that are said out in the world and in battle: the first half second of each, and
         the first second. What is said where a team is put together and at a technique also from further inside: a
         newcomer says it, and it may begin with a pause or be drowned at first. What is said on a page of the menus
         has banks of its own; on the page about a character that is also what they say standing idle. What ordinary
-        enemies shout is short, and there is much of it: only the first half second."""
+        enemies shout is short, and there is much of it: only the first half second. True if it was known from last time."""
+        kept = self._kept(self.keep) or {}
+        if only_read and not kept:
+            return
         lines, everybody = self.voices.lines, []
         ids = [i for i in self.voices.in_order() if lines[i]["field"]]
+        if kept:
+            self._lead, self.learned = kept["lead"].copy(), set(kept["learned"].tolist())
         for page in (False, True):
             mine = [i for i in ids if lines[i]["page"] == page or page and lines[i]["idle"]]
             slow = [(i, 0) for i in mine if not lines[i]["minor"]]
             quick, both = slow + [(i, 0) for i in mine if lines[i]["minor"]], len(slow)
             slow += [(i, a) for i in mine if lines[i]["loud"] or lines[i]["team"] for a in (AGAIN, 2 * AGAIN, 3 * AGAIN)]
-            if mine:
+            if mine and kept:
+                everybody.append((page, (kept[f"fast {page}"], quick), (kept[f"slow {page}"], slow)))
+            elif mine:
                 banks = Bank(*FAST, len(quick), half=True), Bank(*SLOW, max(1, len(slow)), half=True)
                 if not self._fill(*banks, quick, slow, both):
                     return
                 everybody.append((page, (banks[0], quick), (banks[1], slow)))
         self.everybody = everybody
+        if kept:
+            self.loud = "loud" in kept and (kept["loud"], [tuple(x) for x in kept["loud lines"].tolist()]) or None
+            return True
         self.loud = self._learn_loud([i for i in ids if lines[i]["loud"] and not lines[i]["page"]])
+
+    def _keep_everybody(self):
+        try:
+            self.keep_everybody()
+            self.learn_everybody(only_read=True)     # (from now on in the file: the memory it was learned in is free again)
+        except Exception:
+            traceback.print_exc()
+
+    def keep_everybody(self):
+        """What learn_everybody() has learned, for the next start."""
+        parts = {f"{name} {page}": bank for page, *two in self.everybody for name, (bank, _) in zip(("fast", "slow"), two)}
+        if self.loud:
+            parts.update({"loud": self.loud[0], "loud lines": np.array(self.loud[1])})
+        self._keep(self.keep, {"lead": self._lead.copy(), "learned": np.array(sorted(self.learned)), **parts})
+
+    def _now(self):
+        """What a file kept by us depends on: how we learn, and what from. Nothing if the game's files can't be looked at."""
+        if self._as_of is None:
+            how = [__version__, LOOKS, FAST, SLOW, BLOCK, VOICED, EARLY, AGAIN, LATE_START, LOUD_STEP, LOUD_PIECES]
+            try:
+                self._as_of = how + self.voices.now()
+            except OSError:
+                self._as_of = []
+        return self._as_of
+
+    def _kept(self, path, copy=False):
+        return learned.load(path, self._now(), copy) if path and self._now() else None
+
+    def _keep(self, path, parts):
+        if path and self._now() and not self._unread:
+            learned.save(path, self._now(), parts)
 
     def _learn_loud(self, ids):
         which, parts = [], []
         for i in ids:
             try:
                 part = self.early_part(i)
-            except (OSError, ValueError):
+            except (OSError, ValueError) as e:
+                self._unread = self._unread or isinstance(e, OSError)
                 continue
             for a in range(0, LOUD_STEP * LOUD_PIECES, LOUD_STEP):
                 if len(part) > a + SLOW[1]:
@@ -405,8 +477,12 @@ class Finder:
                         if len(h) > FAST[1]:
                             fast_bank.put(k, h[:FAST[0]])
                         self.learned.add(i)
-                    except (OSError, ValueError):
+                    except ValueError:
                         pass
+                    except Exception as e:                   # it can't be read just now, or there is no memory left for it
+                        if not self._unread and not isinstance(e, OSError):
+                            traceback.print_exc()
+                        self._unread = True
             self.voices.close()                              # (each thread has files of its own open)
 
         helpers = [threading.Thread(target=work, daemon=True) for _ in range(max(1, min(LEARNERS, (os.cpu_count() or 2) // 2)))]
@@ -486,9 +562,9 @@ class Finder:
             x, n = self._newest(lx)
             if x is None:
                 break
-            hits = sorted(((r, i, n - lx - lag - a) for bank, which in (k[n_look] for k in kits)
-                           for (i, a), lag, r in ((which[k], lag, r) for k, lag, r in bank.search(x, least))),
-                          reverse=True)
+            found = Bank.search_all([k[n_look][0] for k in kits], x, least)
+            hits = sorted(((r, i, n - lx - lag - a) for (_, which), some in zip((k[n_look] for k in kits), found)
+                           for (i, a), lag, r in ((which[k], lag, r) for k, lag, r in some)), reverse=True)
             for _, line, start in hits[:5]:
                 self._consider(line, start, tried, soon if n_look < 2 and n - start <= SR // 4 else sure)
         self._effort += 0.02 * (time.perf_counter() - begun - self._effort)
@@ -731,3 +807,4 @@ class Finder:
     def close(self):
         self._stop.set()
         self._save_party()
+        self._save_kits()

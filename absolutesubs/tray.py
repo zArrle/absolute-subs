@@ -7,9 +7,9 @@ import time
 from ctypes import wintypes as wt
 
 from . import config, texts, words
-from .gameaudio import find_process, find_processes
-from .startup import start
-from .window import GAMES
+from .log import log_quietly
+from .programs import GAMES, Lookout, find_process
+from .startup import only_one, start
 
 LRESULT = ctypes.c_ssize_t
 WNDPROC = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)(LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
@@ -128,7 +128,7 @@ class Tray:
         """tell: say in a corner of the screen that it is waiting now."""
         self.words, self.changed = words.of_program(), config.changed_at()
         self.u, self.s, k = _libraries()
-        self.sessions = Sessions(lambda: find_processes(GAMES), lambda game: start("--session", game))
+        self.sessions = Sessions(Lookout(GAMES), lambda game: start("--session", game))
         self.asked = 0.0                                     # when the settings were asked for the last time
         self.instance = k.GetModuleHandleW(None)
         self.proc = WNDPROC(self._message)                  # (kept, or Windows would call freed memory)
@@ -249,8 +249,6 @@ class Tray:
 
 
 def main(show_settings=False):
-    from .session import log_quietly, only_one
-
     if not only_one("AbsoluteSubsTray"):
         if show_settings:
             ask_running_one()

@@ -13,6 +13,7 @@ import re
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from .fonts import of_size
 from .native import distance
 
 TEXT_SIZE = 26.6        # px at 1080p
@@ -135,10 +136,8 @@ class Renderer:
 
     @staticmethod
     def _load(path, size):
-        """With Pillow's plain engine: we place the letters one by one, and the other one, which not every computer has,
-        would give a Thai mark by itself a dotted circle to stand on."""
         try:
-            return ImageFont.truetype(path, size, layout_engine=ImageFont.Layout.BASIC) if path else ImageFont.load_default(size)
+            return of_size(path, size) if path else ImageFont.load_default(size)
         except Exception:
             return ImageFont.load_default(size)
 
@@ -264,7 +263,8 @@ class Renderer:
         return runs, rules
 
     # ---------- drawing ----------
-    def _rule(self, canvas, y, half_w):
+    # (each of these gives [(a picture, where its left and its top edge are)], only as large as need be)
+    def _rule(self, y, half_w):
         """Thin gold line with a hollow diamond and a small solid diamond at each end.
         Drawn 4x larger and scaled down, so the small ornaments are smooth like in the game."""
         k, S = self.k, 4
@@ -272,13 +272,14 @@ class Renderer:
         y = math.floor(y - t_px / 2 + 0.5) + t_px / 2   # line covers whole pixel rows
         strip_h = int(16 * k) + 4
         top = int(y - strip_h / 2)
-        big = Image.new("RGBA", (self.W * S, strip_h * S), (0, 0, 0, 0))
+        left, right = max(0, int(self.cx - half_w - 3 * k) - 1), min(self.W, int(self.cx + half_w + 3 * k) + 2)
+        big = Image.new("RGBA", ((right - left) * S, strip_h * S), (0, 0, 0, 0))
         d = ImageDraw.Draw(big)
         yy = (y - top) * S
         line_rgba = RULE_RGB + (int(255 * RULE_ALPHA),)
         orn_rgba = RULE_RGB + (int(255 * ORN_ALPHA),)
         t = t_px * S
-        dot_l, dot_r = (self.cx - half_w) * S, (self.cx + half_w) * S
+        dot_l, dot_r = (self.cx - half_w) * S - left * S, (self.cx + half_w) * S - left * S
         d.rectangle([dot_l + 11 * k * S, yy - t / 2, dot_r - 11 * k * S, yy + t / 2 - 1], fill=line_rgba)
         for dx, side in ((dot_l, 1), (dot_r, -1)):
             r = 2.2 * k * S
@@ -287,28 +288,29 @@ class Renderer:
             hw, hh = 3.6 * k * S, 4.7 * k * S
             d.polygon([(hx, yy - hh), (hx + hw, yy), (hx, yy + hh), (hx - hw, yy)],
                       outline=orn_rgba, width=max(1, round(1.6 * k * S)))
-        small = big.resize((self.W, strip_h), Image.BOX)
-        canvas.alpha_composite(small, (0, max(0, top)))
+        return [(big.resize((right - left, strip_h), Image.BOX), left, max(0, top))]
 
-    def _shade(self, canvas, runs):
+    def _shade(self, runs):
         """A dark strip behind the words, fading out at its ends and edges (only if it is wished for)."""
         k, half = self.k, max(self.width(text, kind) for kind, text, _ in runs) / 2
         top = min(base - 0.95 * self.size[kind] for kind, _, base in runs) - 8 * k
         bottom = max(base + 0.30 * self.size[kind] for kind, _, base in runs) + 8 * k
-        x, y = np.arange(self.W) + 0.5, np.arange(self.H) + 0.5
+        left, right = max(0, int(self.cx - half - 110 * k)), min(self.W, int(self.cx + half + 110 * k) + 1)
+        above, below = max(0, int(top - 7 * k)), min(self.H, int(bottom + 7 * k) + 1)
+        x, y = np.arange(left, right) + 0.5, np.arange(above, below) + 0.5
         across = np.clip((half + 110 * k - np.abs(x - self.cx)) / (90 * k), 0, 1)
         down = np.clip((np.minimum(y - top, bottom - y) + 7 * k) / (14 * k), 0, 1)
         across, down = (v * v * (3 - 2 * v) for v in (across, down))
-        strip = np.zeros((self.H, self.W, 4), np.uint8)
+        strip = np.zeros((len(y), len(x), 4), np.uint8)
         strip[..., 3] = np.round(255 * SHADE * down[:, None] * across[None, :])
-        canvas.alpha_composite(Image.fromarray(strip))
+        return [(Image.fromarray(strip), left, above)]
 
     HAZED = ()              # the kinds of words that have a breath of shadow behind them
 
-    def _haze(self, canvas, runs):
+    def _haze(self, runs):
         """Barely to be seen, and only where the letters are: they stay readable in front of a flash."""
         if not runs:
-            return
+            return []
         k, edge = self.k, HAZE_EDGE * self.k
         half = max(self.width(text, kind) for kind, text, _ in runs) / 2 + 3 * edge
         x0, x1 = max(0, int(self.cx - half)), min(self.W, int(self.cx + half) + 1)
@@ -322,10 +324,11 @@ class Renderer:
         soft = np.asarray(shape.filter(ImageFilter.GaussianBlur(edge)), dtype=np.float32)
         haze = np.zeros((y1 - y0, x1 - x0, 4), np.uint8)
         haze[..., 3] = np.round(soft * HAZE)
-        canvas.alpha_composite(Image.fromarray(haze), (x0, y0))
+        return [(Image.fromarray(haze), x0, y0)]
 
-    def _sdf(self, runs, box):
-        """Signed distance (px at this resolution; <0 inside letters) for the given runs."""
+    def _sdf(self, runs, box, st):
+        """Signed distance (px at this resolution; <0 inside letters) for the given runs, right wherever it matters for
+        this style: that is a few pixels around the edges of the letters."""
         ss = self.ss
         x0, y0, x1, y1 = box
         W, H = (x1 - x0) * ss, (y1 - y0) * ss
@@ -343,7 +346,10 @@ class Renderer:
         inside = np.asarray(im) > 127
         if not inside.any():
             return None
-        sd = (distance(~inside) - distance(inside)) / ss
+        # (three more: a pixel is the mean of ss x ss smaller ones, and the shadow lies between four pixels)
+        reach = max(abs(st[at]) + st[width] / 2 for at, width in (("e", "aa"), ("r1", "w1"), ("r2", "w2"))) + abs(st["shift"])
+        most = math.ceil((reach * self.k + 3) * ss)
+        sd = (distance(~inside, most) - distance(inside, most)) / ss
         return sd.reshape(H // ss, ss, W // ss, ss).mean(axis=(1, 3))
 
     def _layers(self, sd, st):
@@ -365,17 +371,18 @@ class Renderer:
 
     def render(self, items):
         """items: oldest first (normally just one). Returns an RGBA image W x H."""
+        whole = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
+        if items:
+            whole.paste(*self.draw(items))
+        return whole
+
+    def draw(self, items):
+        """The same, but only the part of it that has something on it: (this image, where it belongs)"""
         W, H, k = self.W, self.H, self.k
-        out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        if not items:
-            return out
         runs, rules = self.layout(items)
-        if self.cfg.get("background"):
-            self._shade(out, runs)
-        else:
-            self._haze(out, [r for r in runs if r[0] in self.HAZED])
+        behind = self._shade(runs) if self.cfg.get("background") else self._haze([r for r in runs if r[0] in self.HAZED])
         for rule in rules:
-            self._rule(out, *rule)
+            behind += self._rule(*rule)
 
         m = int(8 * k) + 2
         # all work happens inside the box that holds the text (rules included)
@@ -387,7 +394,13 @@ class Renderer:
         uy1 = min(H, int(max(b for _, _, b in runs) + 16 * k))
         for rule_y, *_ in rules:
             uy0 = max(0, min(uy0, int(rule_y - 12 * k)))
-        sub = np.asarray(out.crop((ux0, uy0, ux1, uy1)), dtype=np.float32) / 255.0
+        left, top = (min([u] + [part[n] for part in behind]) for n, u in ((1, ux0), (2, uy0)))
+        right = min(W, max([ux1] + [x + part.width for part, x, _ in behind]))
+        bottom = min(H, max([uy1] + [y + part.height for part, _, y in behind]))
+        out = Image.new("RGBA", (right - left, bottom - top), (0, 0, 0, 0))
+        for part, x, y in behind:
+            out.alpha_composite(part, (x - left, y - top))
+        sub = np.asarray(out.crop((ux0 - left, uy0 - top, ux1 - left, uy1 - top)), dtype=np.float32) / 255.0
         acc_a = sub[..., 3].copy()
         acc_c = sub[..., :3] * acc_a[..., None]
         for kind, style in self.STYLE.items():
@@ -404,7 +417,7 @@ class Renderer:
                        min(W, int(max(xs1)) + m + 1), min(H, int(max(ys1)) + m + 1))
                 if box[2] <= box[0] or box[3] <= box[1]:
                     continue
-                sd = self._sdf(sel, box)
+                sd = self._sdf(sel, box, style)
                 if sd is None:
                     continue
                 shadow, ring, face = self._layers(sd, style)
@@ -426,5 +439,5 @@ class Renderer:
                 acc_c[sl], acc_a[sl] = c, a
         rgb = np.where(acc_a[..., None] > 1e-4, acc_c / np.maximum(acc_a[..., None], 1e-4), 0)
         rgba = np.dstack([np.clip(rgb * 255 + 0.5, 0, 255), np.clip(acc_a * 255 + 0.5, 0, 255)]).astype(np.uint8)
-        out.paste(Image.fromarray(rgba), (ux0, uy0))
-        return out
+        out.paste(Image.fromarray(rgba), (ux0 - left, uy0 - top))
+        return out, (left, top)

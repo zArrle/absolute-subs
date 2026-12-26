@@ -26,7 +26,7 @@ for package in ("numpy", "pillow", "PyAudioWPatch"):
 
 a = Analysis(
     [os.path.join(ROOT, "Absolute Subs.pyw")], pathex=[ROOT],
-    binaries=[(os.path.join(ROOT, "absolutesubs", "native", "hoyovoice3.dll"), "absolutesubs/native")],
+    binaries=[(os.path.join(ROOT, "absolutesubs", "native", "hoyovoice4.dll"), "absolutesubs/native")],
     datas=[(os.path.join(ROOT, "data", "index.json"), "data"),
            (os.path.join(ROOT, "data", "genshin"), "data/genshin"),
            (os.path.join(ROOT, "data", "starrail"), "data/starrail"),
@@ -35,6 +35,9 @@ a = Analysis(
     hiddenimports=["pyaudiowpatch", "PIL._tkinter_finder"],
     excludes=["scipy", "matplotlib", "IPython", "pytest", "setuptools", "pip", "numpy.f2py", "numpy.testing",
               "PIL.AvifImagePlugin", "PIL.WebPImagePlugin"])
+# (what these two do is for programs that look for their own source; they bring zip files and their relatives into each
+# process, and the icon beside the clock is there all day)
+a.scripts = [s for s in a.scripts if s[0] not in ("pyi_rth_inspect", "pyi_rth_pkgutil")]
 exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="Absolute Subs", console=False, upx=False,
           icon=os.path.join(ROOT, "absolutesubs", "icon.ico"), version=about)
 COLLECT(exe, a.binaries, a.datas, name="Absolute Subs", upx=False)

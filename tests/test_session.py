@@ -1,6 +1,7 @@
 """When subtitles start and end, and how settings are kept."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import types
@@ -10,7 +11,7 @@ from unittest import mock
 import fake_game  # noqa: F401  (finds the program)
 from test_data import DATA, load
 
-from absolutesubs import config, words
+from absolutesubs import config, programs, words
 from absolutesubs.overlay import Overlay
 from absolutesubs.session import Ear, GameFollower, Log, listener
 from absolutesubs.tray import Sessions, Tray
@@ -83,6 +84,77 @@ class Following(unittest.TestCase):
         self.assertEqual(sorted(s.running), ["genshinimpact.exe", "starrail.exe"])
         s.end()
         self.assertEqual(set(codes.values()), {1})
+
+
+class Looking(unittest.TestCase):
+    """The icon looks for a game every two seconds, and reads the names of all programs only when they may be others."""
+
+    def setUp(self):
+        self.now, self.running, self.read = 100.0, [(4, "System", 200), (90, "explorer.exe", 80)], 0
+        for name, value in (("_numbers", self.numbers), ("_with_names", self.names)):
+            p = mock.patch.object(programs, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch("absolutesubs.programs.time.monotonic", lambda: self.now)
+        p.start()
+        self.addCleanup(p.stop)
+        self.look = programs.Lookout(programs.GAMES)
+
+    def numbers(self):
+        return bytes(pid for pid, _, _ in self.running)
+
+    def names(self, names):
+        self.read += 1
+        names = {n.lower() for n in names}
+        return [(name.lower(), pid, threads) for pid, name, threads in self.running if name.lower() in names]
+
+    def after(self, seconds=2.0):
+        """(what it finds after so many seconds, how many times the names were read for it)"""
+        self.now, self.read = self.now + seconds, 0
+        return self.look(), self.read
+
+    def test_a_game_is_found_at_the_next_look(self):
+        self.assertEqual(self.after(), ({}, 1))
+        self.assertEqual([self.after() for _ in range(4)], [({}, 0)] * 4)
+        self.running.append((120, "StarRail.exe", 60))
+        self.assertEqual(self.after(), ({"starrail.exe": 120}, 1))
+        self.assertEqual(self.after(), ({"starrail.exe": 120}, 0))
+        self.running.append((124, "notepad.exe", 5))
+        self.assertEqual(self.after(), ({"starrail.exe": 120}, 1))
+        del self.running[2]                                          # it is closed
+        self.assertEqual(self.after(), ({}, 1))
+
+    def test_a_game_that_is_just_being_started(self):
+        """...has a single thread, as one that hangs after its end."""
+        self.running.append((120, "GenshinImpact.exe", 1))
+        self.assertEqual([self.after() for _ in range(3)], [({}, 1)] * 3)
+        self.running[2] = (120, "GenshinImpact.exe", 40)
+        self.assertEqual([self.after() for _ in range(2)], [({"genshinimpact.exe": 120}, 1), ({"genshinimpact.exe": 120}, 0)])
+
+    def test_a_number_that_is_used_again(self):
+        self.running.insert(1, (88, "launcher.exe", 9))
+        self.after()
+        del self.running[1]
+        self.running.append((88, "GenshinImpact.exe", 40))           # all between two looks
+        self.assertEqual(self.after(), ({"genshinimpact.exe": 88}, 1))
+
+    def test_the_names_are_read_now_and_then_all_the_same(self):
+        self.after()
+        self.running[1] = (90, "StarRail.exe", 60)                   # (Windows doesn't do that)
+        reads = [self.after()[1] for _ in range(20)]
+        self.assertEqual(self.look.found, {"starrail.exe": 90})
+        self.assertEqual((reads.index(1), sum(reads)), (4, 4))
+
+    def test_where_windows_does_not_tell_the_numbers(self):
+        with mock.patch.object(programs, "_numbers", lambda: None):
+            self.assertEqual([self.after() for _ in range(3)], [({}, 1)] * 3)
+
+    def test_the_icon_brings_nothing_it_does_not_need(self):
+        """It is there all day."""
+        look = ("import sys; sys.path.insert(0, sys.argv[1]); import absolutesubs.tray; "
+                "print(*{m.split('.')[0] for m in sys.modules} & {'numpy', 'PIL', 'tkinter', 'urllib', 'ssl', 'hashlib'})")
+        heavy = subprocess.run([sys.executable, "-c", look, config.PROGRAM], capture_output=True, text=True, check=True)
+        self.assertEqual(heavy.stdout.split(), [])
 
 
 class Language(unittest.TestCase):

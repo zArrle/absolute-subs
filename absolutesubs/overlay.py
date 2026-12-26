@@ -27,13 +27,41 @@ WDA_EXCLUDEFROMCAPTURE = 0x11            # Windows 10 2004 and later
 BASELINE = 176                           # the middle of the text's baselines
 STRIP_TOP = 648                          # our window covers the picture from here down
 LIFT = 130                               # how much higher ours go when the game has text of its own there
+LOOKED_AT = (980, 380), (640, 100)       # the parts of it that are looked at all the time: their text, a corner (at most)
 
 
-def hold_the_front(on):
-    """While our window is made no other may come to the front. Tk makes the first window of a program the active one, and
-    that would take the keyboard from the game, and the game would seem to be left: no subtitles until it is chosen again."""
-    if sys.platform == "win32":
-        ctypes.windll.user32.LockSetForegroundWindow(1 if on else 2)
+class BehindTheGame:
+    """While our window is made it mustn't come to the front. Tk makes the first window of a program the active one, and that
+    would take the keyboard from the game, and the game would seem to be left: no subtitles until it is chosen again. So
+    Windows is told that nobody may come to the front now. That counts for every program until one of them takes it back:
+    two sessions that start together have to wait for each other. And if ours has come there all the same (pressing Alt
+    allows it again), the game gets its place back."""
+
+    def __enter__(self):
+        if sys.platform == "win32":
+            from ctypes import wintypes as wt
+
+            u, k = self.u, self.k = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+            u.GetForegroundWindow.restype, u.SetForegroundWindow.argtypes = wt.HWND, [wt.HWND]
+            u.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+            k.CreateMutexW.argtypes, k.CreateMutexW.restype = [ctypes.c_void_p, wt.BOOL, wt.LPCWSTR], wt.HANDLE
+            k.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+            k.ReleaseMutex.argtypes = k.CloseHandle.argtypes = [wt.HANDLE]
+            self.turn = k.CreateMutexW(None, False, "AbsoluteSubsMakesItsWindow")
+            k.WaitForSingleObject(self.turn, 5000)
+            self.before, self.number = u.GetForegroundWindow(), wt.DWORD
+            u.LockSetForegroundWindow(1)
+
+    def __exit__(self, *error):
+        if sys.platform == "win32":
+            self.u.LockSetForegroundWindow(2)
+            front, whose = self.u.GetForegroundWindow(), self.number(os.getpid())
+            if front:
+                self.u.GetWindowThreadProcessId(front, ctypes.byref(whose))
+            if self.before and front != self.before and whose.value == os.getpid():      # (or nobody's)
+                self.u.SetForegroundWindow(self.before)
+            self.k.ReleaseMutex(self.turn)
+            self.k.CloseHandle(self.turn)
 
 
 def scale_of(w, h):
@@ -59,12 +87,13 @@ class Turn:
 
     def __init__(self, old, new, seconds, now):
         self.begins, self.seconds = now, max(0.001, seconds)
-        some = (old[..., 3] | new[..., 3]) > 0
-        ys, xs = np.flatnonzero(some.any(axis=1)), np.flatnonzero(some.any(axis=0))
+        other = old.view(np.uint32)[..., 0] != new.view(np.uint32)[..., 0]
+        ys, xs = np.flatnonzero(other.any(axis=1)), np.flatnonzero(other.any(axis=0))
         self.part = (slice(ys[0], ys[-1] + 1), slice(xs[0], xs[-1] + 1)) if len(ys) else (slice(0, 0), slice(0, 0))
+        self.last, same = new[self.part].copy(), ~other[self.part]
         self.old, self.new = old[self.part].astype(np.float32), new[self.part].astype(np.float32)
-        self.same = (self.old == self.new).all(axis=2)
-        self.last = new[self.part].copy()
+        self.old[same] = self.new[same] = 0
+        self.same = self.last * same[..., None]
 
     def at(self, now):
         """(how that part looks now, is it over)"""
@@ -72,15 +101,16 @@ class Turn:
         if t >= 1.0:
             return self.last, True
         gone, come = max(0.0, 1.0 - t / 0.6), max(0.0, (t - 0.3) / 0.7)
-        mixed = self.old * gone + self.new * come
-        mixed[self.same] = self.new[self.same]
-        return mixed.astype(np.uint8), False
+        mixed = self.old * gone
+        mixed += self.new * come
+        return mixed.astype(np.uint8) + self.same, False
 
 
 class _Layer:
-    """The window's picture, with its own transparency for every pixel."""
+    """The window's picture, with its own transparency for every pixel. The window is only as large as what there is to
+    see: Windows mixes all of it into every picture of the game. While there is nothing it is a single clear pixel."""
 
-    def __init__(self, hwnd, x, y, w, h):
+    def __init__(self, hwnd, x, y):
         from ctypes import wintypes as wt
 
         class BLENDFUNCTION(ctypes.Structure):
@@ -88,34 +118,58 @@ class _Layer:
                         ("format", ctypes.c_ubyte)]
 
         self.wt, self.blend_function = wt, BLENDFUNCTION
-        self.hwnd, self.x, self.y = hwnd, x, y
-        self.picture, self.turn = Picture(w, h), None
+        self.hwnd, self.x, self.y = hwnd, x, y            # the corner of the strip it may be in
+        self.box = 0, 0, 1, 1                             # where it is in there (left, top, right, bottom)
+        self.picture, self.turn, self.told = Picture(1, 1), None, None
         self.update = ctypes.WinDLL("user32").UpdateLayeredWindow
         self.update.argtypes = [wt.HWND, wt.HDC, ctypes.c_void_p, ctypes.c_void_p, wt.HDC, ctypes.c_void_p, wt.DWORD,
                                 ctypes.c_void_p, wt.DWORD]
         self.update.restype = wt.BOOL
+        self.push(None, 0)
 
-    def push(self, image, alpha=255, smoothly=0.0):
-        """Show this picture: at once, or within so many seconds."""
-        new = premultiplied(image)
-        self.turn = Turn(self.picture.pixels, new, smoothly, time.monotonic()) if smoothly else None
+    def push(self, drawn, alpha=255, smoothly=0.0):
+        """Show this picture (see Renderer.draw; None: nothing at all): at once, or within so many seconds."""
+        new, (x, y) = (premultiplied(drawn[0]), drawn[1]) if drawn else (np.zeros((1, 1, 4), np.uint8), self.box[:2])
+        box, before = (x, y, x + new.shape[1], y + new.shape[0]), self.box
+        if smoothly:                                      # both of them are to be seen: it grows if need be
+            box = *map(min, box[:2], before[:2]), *map(max, box[2:], before[2:])
+        whole = np.zeros((box[3] - box[1], box[2] - box[0], 4), np.uint8)
+        if box != before:
+            old, self.picture, self.box = self.picture, Picture(whole.shape[1], whole.shape[0]), box
+            self.picture.pixels[...] = 0
+            if smoothly:
+                self._part(self.picture.pixels, before)[...] = old.pixels
+            old.close()
+        self._part(whole, (x, y, x + new.shape[1], y + new.shape[0]))[...] = new
+        self.turn = Turn(self.picture.pixels, whole, smoothly, time.monotonic()) if smoothly else None
         if not self.turn:
-            self.picture.pixels[...] = new
-            self.blend(alpha)
+            self.picture.pixels[...] = whole
+        if not self.turn or box != before:
+            self.blend(alpha, True)
+
+    def _part(self, pixels, box):
+        x, y = self.box[:2]
+        return pixels[box[1] - y:box[3] - y, box[0] - x:box[2] - x]
 
     def go_on(self, alpha):
         """The next moment of a change that is under way."""
         self.picture.pixels[self.turn.part], over = self.turn.at(time.monotonic())
         if over:
             self.turn = None
-        self.blend(alpha)
+        self.blend(alpha, True)
 
-    def blend(self, alpha):
-        wt, p = self.wt, self.picture
-        at, size, source = wt.POINT(self.x, self.y), wt.SIZE(p.w, p.h), wt.POINT(0, 0)
-        how = self.blend_function(0, 0, max(0, min(255, int(alpha))), 1)      # opacity from the picture
-        self.update(self.hwnd, p.screen, ctypes.byref(at), ctypes.byref(size), p.dc, ctypes.byref(source), 0,
-                    ctypes.byref(how), 2)
+    def blend(self, alpha, new=False):
+        """new: the picture isn't the one that Windows has. (If only the opacity is another one, that is all it is told)"""
+        wt, p, place = self.wt, self.picture, (self.x + self.box[0], self.y + self.box[1])
+        alpha = max(0, min(255, int(alpha)))
+        if not new and self.told == (alpha, place):
+            return
+        new, self.told = new or not self.told or self.told[1] != place, (alpha, place)
+        how = self.blend_function(0, 0, alpha, 1)         # opacity from the picture
+        if new or not self.update(self.hwnd, None, None, None, None, None, 0, ctypes.byref(how), 2):
+            at, size, source = wt.POINT(*place), wt.SIZE(p.w, p.h), wt.POINT(0, 0)
+            self.update(self.hwnd, p.screen, ctypes.byref(at), ctypes.byref(size), p.dc, ctypes.byref(source), 0,
+                        ctypes.byref(how), 2)
 
     def close(self):
         self.picture.close()
@@ -123,6 +177,7 @@ class _Layer:
 
 class Overlay:
     awake = False                    # other threads may say that there is something new
+    page_at = 0.0                    # when it was last looked which page of the game's menus is open
 
     def __init__(self, cfg, inbox: queue.Queue, font_path=None, state=None, watch=None, game="genshin"):
         self.cfg, self.inbox, self.font_path = cfg, inbox, font_path
@@ -142,27 +197,28 @@ class Overlay:
         self.items = []
         self.last_img = None
         self.keys_pressed = queue.Queue()
-        self.root = tk.Tk()
-        self.root.withdraw()             # stays hidden until the window is made see-through
-        self.root.title("Absolute Subs subtitles")          # (not that of the settings window: see settings.main)
-        self.root.overrideredirect(True)
-        self.root.attributes("-topmost", True)
-        self.root.geometry("1x1+0+0")
         self.game_busy_until = 0.0
         self.next_check = self.next_look = self.next_settings = 0.0
         self.settings_at = config.changed_at()
         self.alpha = self.target_alpha = 0.0
         self.hwnd = self.layer = None
+        self.eyes = ()                   # pictures to look at the game with
         self.hidden_from_capture = False
-        hold_the_front(True)
-        self.root.update_idletasks()     # (this makes the window)
-        if sys.platform == "win32":
-            self._setup_window()
-        self.place((0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight()))
-        self.root.deiconify()
-        hold_the_front(False)
-        self.root.bind("<<Said>>", lambda event: self._try_step())
-        self.root.after(30, self._tick)
+        with BehindTheGame():
+            self.root = tk.Tk()
+            self.root.withdraw()             # stays hidden until the window is made see-through
+            self.root.title("Absolute Subs subtitles")          # (not that of the settings window: see settings.main)
+            self.root.overrideredirect(True)
+            self.root.attributes("-topmost", True)
+            self.root.geometry("1x1+0+0")
+            self.root.update_idletasks()     # (this makes the window)
+            if sys.platform == "win32":
+                self._setup_window()
+            self.place((0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight()))
+            self.root.deiconify()
+        self.root.bind("<<Said>>", self._woken)
+        self.clock, self.ticking = self.root.register(self._tick), None      # (once: root.after would do it for every step)
+        self._go_on_in(30)
         self.root.after(2000, self._keep_on_top)
         if sys.platform == "win32" and any(cfg.get(k) for k in ("off_key", "screenshot_key", "tune_keys")):
             threading.Thread(target=self._hotkey_loop, daemon=True).start()
@@ -200,10 +256,10 @@ class Overlay:
         self.renderer = self.look(self.cfg, self.font_path, w, max(1, h - top), k, int(h - BASELINE * k + 0.5) - top)
         self.items, self.alpha, self.target_alpha = [], 0.0, 0.0
         if self.hwnd:
-            old, self.layer = self.layer, _Layer(self.hwnd, self.x, self.y, w, self.renderer.H)
-            if old:
+            for old in (self.layer, *self.eyes) if self.layer else ():
                 old.close()
-            self.layer.push(self.renderer.render([]), 0)
+            self.layer = _Layer(self.hwnd, self.x, self.y)
+            self.eyes = [Picture(int(a * k) + 2, int(b * k) + 2) for a, b in LOOKED_AT]
             self._show_to_recorders()
 
     def _keep_on_top(self):
@@ -225,7 +281,7 @@ class Overlay:
 
     def _redraw(self, smoothly=0.0):
         shown = [dict(i, text=i["chunks"][i["ci"]]) if i.get("chunks") else i for i in self.items]
-        self.last_img = self.renderer.render(shown)
+        self.last_img = self.renderer.draw(shown) if shown else None
         if self.layer:
             self.layer.push(self.last_img, self.alpha, smoothly if self.alpha > 0 else 0.0)
 
@@ -359,6 +415,7 @@ class Overlay:
                 name = keys.get(int(msg.wParam), ("",))[0]
                 if name:
                     self.keys_pressed.put(name)
+                    self.wake()
 
     def _turn_off(self):
         """...or on again. A word about it is shown for a moment."""
@@ -383,10 +440,11 @@ class Overlay:
             x, y, w, h = self.rect
             shot = Image.fromarray(grab(x, y, w, h)).convert("RGBA")      # our own window isn't in it
             if self.last_img is not None and self.alpha > 0 and self.hidden_from_capture:
-                ours = self.last_img.copy()
+                ours, (left, top) = self.last_img
                 if self.alpha < 255:
+                    ours = ours.copy()
                     ours.putalpha(ours.getchannel("A").point(lambda v: v * int(self.alpha) // 255))
-                shot.alpha_composite(ours, (0, max(0, (self.layer.y if self.layer else self.y) - y)))
+                shot.alpha_composite(ours, (left, top + max(0, (self.layer.y if self.layer else self.y) - y)))
             folder = os.path.join(pictures_folder(), "Absolute Subs")
             os.makedirs(folder, exist_ok=True)
             path = os.path.join(folder, time.strftime("Absolute Subs %Y-%m-%d %H-%M-%S.png"))
@@ -398,8 +456,12 @@ class Overlay:
     # ---------- the game's own subtitles ----------
     def _game_writes(self, fight):
         """Is the game writing something itself? (See gamecheck: 0, 1 or 2)"""
-        x, y, w, h = self.rect
-        return self.game_talks(lambda b: grab(x + b[0], y + b[1], b[2] - b[0], b[3] - b[1]), w, h, self.k, fight)
+        return self.game_talks(self._see, *self.rect[2:], self.k, fight)
+
+    def _see(self, b, which=0):
+        """What is on this part (left, top, right, bottom) of the game's picture, until this eye is used again."""
+        w, h, eye = b[2] - b[0], b[3] - b[1], self.eyes[which]
+        return grab(self.rect[0] + b[0], self.rect[1] + b[1], w, h, eye if w <= eye.w and h <= eye.h else None)
 
     def _make_way(self, now, coming=None):
         """Is the game writing something itself? Ours goes at once then. If it was only a flash that looked like text
@@ -469,18 +531,18 @@ class Overlay:
     def _look_at_page(self, now):
         """Which page of the game's menus is open (None: none of them), or is one about to open? True if ours needs
         other letters there."""
-        x, y, w, h = self.rect
+        w, h = self.rect[2:]
         corner = Icons.region(w, h, self.k)
 
         def there(b):
             if b[0] >= corner[0] and b[1] >= corner[1] and b[2] <= corner[2] and b[3] <= corner[3]:
                 return shot[b[1] - corner[1]:b[3] - corner[1], b[0] - corner[0]:b[2] - corner[0]]
-            return grab(x + b[0], y + b[1], b[2] - b[0], b[3] - b[1])
+            return self._see(b)
 
         begun = time.perf_counter()
         try:
-            shot = grab(x + corner[0], y + corner[1], corner[2] - corner[0], corner[3] - corner[1])
-            self.page = self.which_page(there, w, h, self.k)
+            shot = self._see(corner, 1)
+            self.page, self.page_at = self.which_page(there, w, h, self.k), now
             self.state["page"] = self.page is not None and not self.page.silent     # (tells the finder what may be said)
             bright = False
             if self.page is None:
@@ -519,8 +581,10 @@ class Overlay:
             if not item.get("seen_on") or not item["seen_on"].here:       # (it was still sliding in)
                 item["seen_on"] = page
             return item["seen_on"].same(page)
-        if item["team"]:                             # Genshin's newcomers speak in a menu, and still after it
-            return page is None or item.setdefault("joined_on", page).same(page)
+        if item["team"]:                 # Genshin's newcomers speak in a menu, and still after it: in the one that is open
+            if page is None or self.page_at < item.get("shown_at", 0.0):     # once they speak. Where they were chosen closes
+                return True                                                  # just then, and that was seen before
+            return item.setdefault("joined_on", page).same(page)
         # said in the world or in a battle: not over a menu, nor while one opens. (In a battle the icons also go when
         # somebody's great moment is shown)
         if page is not None or item.get("battle"):
@@ -539,17 +603,34 @@ class Overlay:
         return bool(stays)
 
     def wake(self):
-        """For another thread: there is something in the inbox. (By itself it is looked into every 15 to 30 ms)"""
+        """For another thread: there is something in the inbox, or a key was pressed."""
         if self.awake:
             try:
                 self.root.event_generate("<<Said>>", when="tail")
             except (RuntimeError, tk.TclError):      # it is being closed
                 pass
 
+    def _woken(self, _):
+        self.root.tk.call("after", "cancel", self.ticking)
+        self._tick()
+
     def _tick(self):
         self._try_step()
-        moving = self.alpha != self.target_alpha or (self.layer and self.layer.turn)
-        self.root.after(8 if moving else 15, self._tick)
+        self._go_on_in(self._rest())
+
+    def _go_on_in(self, milliseconds):
+        self.ticking = self.root.tk.call("after", milliseconds, self.clock)
+
+    def _rest(self):
+        """How long until the next step, in milliseconds: with nothing on the screen, until a look is due."""
+        if self.alpha != self.target_alpha or self.layer and self.layer.turn:
+            return 8
+        if self.items:
+            return 15
+        due = [self.next_look, self.next_settings]
+        if self.state["game_active"]:
+            due += [self.next_check, self.next_page if self.which_page and self.hwnd else float("inf")]
+        return max(15, int(1000 * (min(due) - time.monotonic())) + 2)
 
     def _try_step(self):
         try:
@@ -589,6 +670,8 @@ class Overlay:
         if not self.state["game_active"]:
             self._nothing()
             return
+        if not self.items:                   # (it may have slept: what comes now begins as gently as if it hadn't)
+            self.stepped = max(self.stepped, now - 0.015)
         if now >= self.next_check:
             self._make_way(now)
         try:
@@ -637,8 +720,7 @@ class Overlay:
         self.target_alpha = 255.0 if alive and not out_of_place and not self.hushed else 0.0
         if changed:
             self._redraw(smoothly)
-        elif self.layer and self.layer.turn:
-            self.layer.go_on(self.alpha)
+        turning = not changed and self.layer and self.layer.turn
         # it comes in a third of the time it goes; out of a menu's way it goes at once
         ms = self.cfg["fade_ms"] * (0.35 if self.alpha < self.target_alpha else 0.3 if out_of_place else 1.0)
         step, self.stepped = 255.0 * min(0.05, now - self.stepped) * 1000 / max(1, ms), now
@@ -647,12 +729,14 @@ class Overlay:
                 self.alpha = min(self.target_alpha, self.alpha + step)
             else:
                 self.alpha = max(self.target_alpha, self.alpha - step)
-            if self.layer:
-                self.layer.blend(self.alpha)
+            if self.layer:                   # (once in a step: whatever Windows is told may be on the screen at once)
+                (self.layer.go_on if turning else self.layer.blend)(self.alpha)
             if self.alpha == 0 and fading_out:
                 self.items = []
                 self._stand()
                 self._redraw()
+        elif turning:
+            self.layer.go_on(self.alpha)
 
     def _leave(self):
         """Another window is in front now: ours is out of its way at once. What somebody was saying isn't there any more
@@ -662,6 +746,7 @@ class Overlay:
         if self.layer:
             self.layer.blend(0)
         self._stand()
+        self._redraw()                       # (a change that was under way is over, too)
 
     def _nothing(self):
         """Nothing is shown away from the game."""

@@ -1,6 +1,7 @@
 """The font of the subtitles: the game's own, read from its folder; a Windows one if that is missing."""
 import functools
 import os
+import sys
 
 from PIL import ImageFont
 
@@ -28,6 +29,31 @@ def find_font(cfg, exe, language="EN"):
         if os.path.exists(os.path.join(fonts, f)):
             return os.path.join(fonts, f)
     return None
+
+
+def of_size(path, size):
+    """The font, with Pillow's plain engine: we place the letters one by one, and the other one, which not every computer
+    has, would give a Thai mark by itself a dotted circle to stand on.
+    On Windows Pillow can't open a file whose path has letters that aren't English: it reads all of it, for every size
+    twice, and the games' fonts have 12 MB. From inside their folder their name is enough."""
+    def load(name):
+        return ImageFont.truetype(name, size, layout_engine=ImageFont.Layout.BASIC)
+
+    folder, name = os.path.split(os.path.abspath(path))
+    if sys.platform != "win32" or path.isascii() or not name.isascii():
+        return load(path)
+    try:
+        here = os.getcwd()
+        os.chdir(folder)
+    except OSError:
+        return load(path)
+    try:
+        return load(name)
+    finally:
+        try:
+            os.chdir(here)
+        except OSError:                  # it is gone: nothing of ours needs it
+            pass
 
 
 @functools.cache

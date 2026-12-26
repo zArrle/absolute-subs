@@ -1,4 +1,4 @@
-/* What takes the time: the transform, flattening, searching a bank, comparing two pieces. Included twice by
+/* What takes the time: the transform, flattening, comparing two pieces. (And searching a bank: fold.h.) Included twice by
  * match.c, once for any processor and once for those with AVX2, with FN() giving each its own names. */
 
 /* forward transform; the inverse is the same with re and im swapped. Result in re/im. */
@@ -86,58 +86,6 @@ static void FN(flat)(const float *x, int len, float *out, int whole) {
         }
     memcpy(out, acc + H, sizeof(float) * len);
     free(acc); free(sr); free(env);
-}
-
-/* Compare the newest lx samples (flattened) with the lines. Hits with r >= thr, best peak of each line;
- * lag = how many samples before the piece the line began. Returns their number. */
-static int FN(search)(void *vp, const float *x, const int *which, int count, float thr, Hit *hits, int cap) {
-    Bank *b = vp; int n = b->n, m = b->m, d = n / m, half = m / 2, step = STEP / d, found = 0;
-    const Plan *p = plan(m);
-    float *mem = malloc(sizeof(float) * (size_t)n * 6), *xr = mem, *xi = mem + n, *re = xi + n, *im = re + n, *tr = im + n, *ti = tr + n;
-    if (!mem) return 0;
-    memset(mem, 0, sizeof(float) * (size_t)n * 2);
-    double e = 0;
-    for (int i = 0; i < b->lx; i++) { xr[i] = x[i]; e += (double)x[i] * x[i]; }
-    FN(fft)(plan(n), xr, xi, tr, ti);
-    if (d > 1) {                                                   /* energy of the lower half band only */
-        e = 0; xr[half] = xi[half] = 0;
-        for (int k = 1; k < half; k++) e += (double)xr[k] * xr[k] + (double)xi[k] * xi[k];
-        e = 2 * e / m;
-    }
-    if (e < 1e-6) { free(mem); return 0; }
-    float nx = (float)(1.0 / sqrt(e));
-    int total = which ? count : b->count;
-    for (int i = 0; i < total; i += 2) {
-        int l0 = which ? which[i] : i, l1 = i + 1 < total ? (which ? which[i + 1] : i + 1) : l0;
-        const int8_t *a = b->f + (size_t)l0 * (m + 2), *ai = a + half + 1, *c = b->f + (size_t)l1 * (m + 2), *ci = c + half + 1;
-        /* conj(X) * (A + jC), as a full complex spectrum: the inverse has line 0 in re and line 1 in im */
-        for (int k = 0; k <= half; k++) {
-            float pr = xr[k] * a[k] + xi[k] * ai[k], pi = xr[k] * ai[k] - xi[k] * a[k];
-            float qr = xr[k] * c[k] + xi[k] * ci[k], qi = xr[k] * ci[k] - xi[k] * c[k];
-            re[k] = pr - qi; im[k] = pi + qr;
-            tr[k] = pr + qi; ti[k] = qr - pi;              /* for the mirrored half: conj(P) + j conj(Q) */
-        }
-        for (int k = 1; k < half; k++) { re[m - k] = tr[k]; im[m - k] = ti[k]; }
-        FN(fft)(p, im, re, ti, tr);                            /* inverse: im/re swapped */
-        for (int s = 0; s < (l1 != l0 ? 2 : 1); s++) {
-            const float *y = s ? im : re, *inv = b->inv + (size_t)(s ? l1 : l0) * b->norms;
-            float best = 0; int at = 0;
-            for (int q = 0; q + 1 < b->norms; q++) {
-                float mx = 0; const float *yy = y + q * step;
-                for (int k = 0; k < step; k++) mx = yy[k] > mx ? yy[k] : mx;
-                float v = mx * inv[q];
-                if (v > best) { best = v; at = q; }
-            }
-            best *= nx;
-            if (best >= thr && found < cap) {
-                const float *yy = y + at * step; int k = 0;
-                for (int j = 1; j < step; j++) if (yy[j] > yy[k]) k = j;
-                hits[found].line = s ? l1 : l0; hits[found].lag = (at * step + k) * d; hits[found++].r = best;
-            }
-        }
-    }
-    free(mem);
-    return found;
 }
 
 /* The best agreement of two flattened pieces of n samples, one shifted by up to +-slack. Returns r and,

@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 
-from .window import GAMES
+from .programs import GAMES, find_process
 
 
 class LoopbackCapture:
@@ -85,7 +85,7 @@ class SoundSource:
         self.cfg, self.state = cfg, state
         self._capture = capture or gameaudio.GameCapture
         self._everything = everything or (lambda: LoopbackCapture(cfg.get("audio_device", "")))
-        self._find, self._games = find or gameaudio.find_process, games
+        self._find, self._games = find or find_process, games
         self.only_game = not cfg.get("audio_device")
         self.cap = None            # the current capture
         self.all = None            # LoopbackCapture, when listening to everything

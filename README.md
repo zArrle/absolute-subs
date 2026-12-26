@@ -7,7 +7,7 @@ and overworld talk, the team screen, bosses and enemies. If you play with the Ja
 what they say, this is for you.
 
 **All languages of the games, all four dubs:** Japanese, English, Chinese and Korean.
-**Small:** a 35 MB download, 80 MB on your disk, nothing else to install.
+**Small:** a 35 MB download, 80 MB on your disk and up to 80 more for each game, nothing else to install.
 
 **Deaf or hard of hearing?** This is for you too: you can read what the characters say in combat and in the overworld. Keep
 the voice volume in the game above zero, because the program listens to the game's own sound.
@@ -44,7 +44,7 @@ the voice volume in the game above zero, because the program listens to the game
 3. Start either game. After a few seconds you'll see *Voice line subtitles are on*. That's all.
 
 **It starts with Windows.** The installed program starts together with Windows and waits for the game beside the clock, so
-that you needn't think of it. There it takes about 50 MB of memory and looks every two seconds whether the game is running.
+that you needn't think of it. There it takes about 20 MB of memory and looks every two seconds whether the game is running.
 Rather not? Untick *Start with Windows* in the installer, or turn it off later in the settings: click the icon beside the
 clock.
 
@@ -137,8 +137,11 @@ your settings stay.
 The game plays the very same file each time a character says a line. So nothing has to be recognised or translated while you play:
 several times a second the program compares the last moments of the sound with the beginnings of about six thousand lines,
 and more often with those of your party. Once it knows the line, it follows the file to its end, and notices in about half a
-second if the line was cut off. No AI model runs on your computer. All this takes part of one processor core and about
-100 MB of memory for each game that is running, and only while it is.
+second if the line was cut off. No AI model runs on your computer.
+
+**What it takes:** for each game that is running, and only while it is, about 10–15 % of one processor core (more on a slow
+computer) and about 125 MB of memory. Task Manager shows 50 of them: the rest is the file with the beginnings of the lines and
+parts of Windows. That file is made once after a game update, 50 to 80 MB for each game.
 
 ## Building it yourself
 

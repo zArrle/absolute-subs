@@ -2,6 +2,7 @@
 import ctypes
 import os
 import sys
+import threading
 
 import numpy as np
 
@@ -16,25 +17,28 @@ class _Hit(ctypes.Structure):
 
 
 def _load():
-    name = "hoyovoice3.dll" if sys.platform == "win32" else "hoyovoice3.so"     # (another number whenever it changes)
+    name = "hoyovoice4.dll" if sys.platform == "win32" else "hoyovoice4.so"     # (another number whenever it changes)
     lib = ctypes.CDLL(os.path.join(os.path.dirname(os.path.abspath(__file__)), "native", name))
     lib.hv_down.argtypes = [_P, _I, _P]
     lib.hv_voice.argtypes = [ctypes.c_char_p, _I, _P, _I, ctypes.POINTER(_I)]
     lib.hv_learn.argtypes = [_P, _I, ctypes.c_char_p, _I]
     lib.hv_compare.argtypes, lib.hv_compare.restype = [_P, _P, _I, _I, ctypes.POINTER(_I)], _F
     lib.hv_id.argtypes, lib.hv_id.restype = [ctypes.c_char_p], ctypes.c_uint64
-    lib.hv_distance.argtypes = [_P, _I, _I, _P]
+    lib.hv_distance.argtypes = [_P, _I, _I, _I, _P]
     lib.vm_flat.argtypes, lib.vm_flat.restype = [_P, _I, _P, _I], None
-    lib.vm_bank.argtypes, lib.vm_bank.restype = [_I, _I, _I, _I], _P
+    lib.vm_bank.argtypes, lib.vm_bank.restype = [_I, _I, _I, _I, _P], _P
     lib.vm_free.argtypes, lib.vm_free.restype = [_P], None
     lib.vm_add.argtypes = [_P, _P, _I, _I]
     lib.vm_search.argtypes = [_P, _P, _P, _I, _F, _P, _I]
+    lib.vm_search_all.argtypes = [_P, _I, _P, _F, _P, _I, _P]
+    lib.vm_made.argtypes, lib.vm_made.restype = [_P] * 5, None
     lib.hv_fast.argtypes = [_I]
     lib.hv_init()
     return lib
 
 
 LIB = _load()
+EIGHT = bool(LIB.hv_fast(-1))            # whether this processor compares eight numbers at a time, or only four
 
 
 def file_id(name):
@@ -42,11 +46,13 @@ def file_id(name):
     return LIB.hv_id(name.encode("utf-8"))
 
 
-def distance(mask):
-    """How far every True pixel is from the nearest False one."""
+def distance(mask, most):
+    """How far every True pixel is from the nearest False one, up to `most` pixels (250 of them, if need be): where it is
+    further, some number above that."""
     m = np.ascontiguousarray(mask, dtype=np.uint8)
     out = np.empty(m.shape, dtype=np.float32)
-    LIB.hv_distance(m.ctypes.data, m.shape[1], m.shape[0], out.ctypes.data)
+    if LIB.hv_distance(m.ctypes.data, m.shape[1], m.shape[0], most, out.ctypes.data):
+        raise MemoryError("no memory for the letters")
     return out
 
 
@@ -120,13 +126,13 @@ class Bank:
     """The beginnings of many lines, ready to be compared with lx samples of live sound. A line is found
     if it began up to n - lx samples before them."""
 
-    def __init__(self, n, lx, size, half=False):
-        """half: only sound up to 2 kHz is compared, twice as fast."""
-        self.n, self.lx, self.size = n, lx, size
-        self._b = LIB.vm_bank(n, lx, max(1, size), int(half))
+    def __init__(self, n, lx, size, half=False, made=None):
+        """half: only sound up to 2 kHz is compared, twice as fast. made: what made() has given of a bank of this size."""
+        self.n, self.lx, self.size, self.half = n, lx, max(1, size), half
+        self._made = None if made is None else np.frombuffer(made, dtype=np.uint8)       # (kept as long as the bank)
+        self._b = LIB.vm_bank(n, lx, self.size, int(half), None if made is None else self._made.ctypes.data)
         if not self._b:
             raise MemoryError("no memory for the voice lines")
-        self._hits = (_Hit * 4096)()
 
     def __del__(self):
         if getattr(self, "_b", None):
@@ -144,9 +150,27 @@ class Bank:
             raise ValueError(n)
         return n
 
+    def made(self):
+        """All that it knows of its lines, as pieces to be written one after the other."""
+        (inv, f), (inv_size, f_size) = (_P(), _P()), (ctypes.c_size_t(), ctypes.c_size_t())
+        LIB.vm_made(self._b, *map(ctypes.byref, (inv, inv_size, f, f_size)))
+        return [(ctypes.c_char * size.value).from_address(at.value) for at, size in ((inv, inv_size), (f, f_size))]
+
     def search(self, x, least):
         """[(place, samples before x the line began, r)]"""
-        x = np.ascontiguousarray(x, dtype=np.float32)
-        assert len(x) == self.lx
-        k = LIB.vm_search(self._b, x.ctypes.data, None, 0, least, self._hits, len(self._hits))
-        return [(h.line, h.lag, h.r) for h in self._hits[:k]]
+        return Bank.search_all([self], x, least)[0]
+
+    @staticmethod
+    def search_all(banks, x, least):
+        """The same in several banks of one kind, for each of them: x is made ready for it only once."""
+        x, n = np.ascontiguousarray(x, dtype=np.float32), len(banks)
+        assert all(len(x) == b.lx for b in banks)
+        hits, found = Bank._room.__dict__.setdefault("hits", (_Hit * 4096)()), (_I * n)()
+        LIB.vm_search_all((_P * n)(*[b._b for b in banks]), n, x.ctypes.data, least, hits, len(hits), found)
+        out, at = [], 0
+        for k in found:
+            out.append([(h.line, h.lag, h.r) for h in hits[at:at + k]])
+            at += k
+        return out
+
+    _room = threading.local()                    # where each thread's hits are written

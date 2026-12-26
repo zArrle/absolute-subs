@@ -1,8 +1,8 @@
 /* hoyovoice: the voice lines in the game's own files, and finding them in its live sound.
  *
  * Built into one small library that Python loads with ctypes:
- *   Windows  x86_64-w64-mingw32-gcc -O3 -march=x86-64-v2 -shared -static -s -o hoyovoice3.dll hoyovoice.c
- *   Linux    gcc -O3 -march=x86-64-v2 -fPIC -shared -fvisibility=hidden -o hoyovoice3.so hoyovoice.c -lm
+ *   Windows  x86_64-w64-mingw32-gcc -O3 -march=x86-64-v2 -shared -static -s -o hoyovoice4.dll hoyovoice.c
+ *   Linux    gcc -O3 -march=x86-64-v2 -fPIC -shared -fvisibility=hidden -o hoyovoice4.so hoyovoice.c -lm
  * (no -ffast-math for the decoder: it is only used for match.c, see the pragma below)
  */
 #ifdef _WIN32
@@ -29,7 +29,8 @@ API int hv_init(void) {
         low_pass[i + TAPS] = (float)(v * bessel(8 * sqrt(1 - a * a)) / bessel(8)); sum += low_pass[i + TAPS];
     }
     for (int i = 0; i <= 2 * TAPS; i++) low_pass[i] /= (float)sum;
-    crc_init(); hv_fast(-1); plan(W); plan(2048); plan(4096); plan(8192);
+    crc_init(); hv_fast(-1); plan(W);
+    for (int m = 1024; m <= 8192; m *= 2) { plan(m); fold(m, 4); fold(m, 8); }
     float a[W] = { 0 }, b[W]; vm_flat(a, W, b, 0);         /* fills the tables, so threads needn't */
     return 1;
 }
@@ -103,38 +104,52 @@ API uint64_t hv_id(const char *s) {
 }
 
 /* ---------- for drawing: how far every set pixel is from the nearest one that isn't ---------- */
-/* The exact Euclidean distance (Felzenszwalb and Huttenlocher), w x h pixels. */
-API int hv_distance(const uint8_t *mask, int w, int h, float *out) {
-    int n = (w > h ? w : h) + 2;
-    int *v = malloc(sizeof(int) * n); double *z = malloc(sizeof(double) * (n + 1)); float *f = malloc(sizeof(float) * n);
-    if (!v || !z || !f) { free(v); free(z); free(f); return -4; }
-    const float far = 1e9f;
-    for (int x = 0; x < w; x++) {                    /* down and up the columns: the distance itself */
-        float d = far;
-        for (int y = 0; y < h; y++) { d = mask[(size_t)y * w + x] ? d + 1 : 0; out[(size_t)y * w + x] = d; }
-        d = far;
-        for (int y = h - 1; y >= 0; y--) { float *o = out + (size_t)y * w + x; d = mask[(size_t)y * w + x] ? d + 1 : 0; if (d < *o) *o = d; }
+/* w x h pixels. Exact up to `most` (at most 250); where it is further, some number above that. */
+#define IN(p) _mm_loadu_si128((const __m128i *)(p))
+API int hv_distance(const uint8_t *mask, int w, int h, int most, float *out) {
+    int wide = (w + 15) / 16 * 16, near = (most + 15) / 16, blocks = wide / 16;          /* 16 pixels at a time */
+    uint8_t *up = malloc((size_t)wide * h + 1), *row = malloc(wide + 1), *some = calloc(blocks + 2 * near + 1, 1);
+    uint16_t *side = malloc(sizeof(uint16_t) * (wide + 32 * near + 1));
+    if (!up || !row || !some || !side || most < 1 || most > 250) { free(up); free(row); free(some); free(side); return -4; }
+    const __m128i zero = _mm_setzero_si128(), all = _mm_set1_epi8(-1), limit = _mm_set1_epi8((char)most);
+    const __m128i beyond = _mm_set1_epi16((short)((most + 1) * (most + 1)));
+    memset(row + w, 1, wide - w); memset(side, 255, sizeof(uint16_t) * (wide + 32 * near));      /* beside the picture there is none */
+    for (int y = 0; y < h; y++) {                    /* down the columns: how far it is to one above */
+        uint8_t *o = up + (size_t)y * wide; memcpy(row, mask + (size_t)y * w, w);
+        for (int x = 0; x < wide; x += 16)
+            _mm_storeu_si128((__m128i *)(o + x), _mm_andnot_si128(_mm_cmpeq_epi8(IN(row + x), zero), _mm_adds_epu8(y ? IN(o + x - wide) : all, _mm_set1_epi8(1))));
     }
-    for (int y = 0; y < h; y++) {                    /* along the rows: the lowest of the parabolas */
-        float *o = out + (size_t)y * w; int k = -1, any = 0;
-        for (int x = 0; x < w; x++) { any |= o[x] > 0; f[x] = o[x] >= far ? 1e18f : o[x] * o[x]; }
-        if (!any) continue;
-        for (int q = 0; q < w; q++) {
-            if (f[q] >= 1e18f) continue;
-            double s = -1e18;
-            while (k >= 0) {
-                int p = v[k]; s = ((f[q] + (double)q * q) - (f[p] + (double)p * p)) / (2.0 * (q - p));
-                if (s > z[k]) break;
-                k--;
+    for (int y = h - 1; y >= 0; y--) {               /* ...and up again: above or below */
+        uint8_t *o = up + (size_t)y * wide; uint16_t *f = side + 16 * near; float *to = out + (size_t)y * w;
+        for (int x = 0; x < wide; x += 16) {         /* its square, or the largest number */
+            __m128i d = IN(o + x);
+            if (y < h - 1) { d = _mm_min_epu8(d, _mm_adds_epu8(IN(o + x + wide), _mm_set1_epi8(1))); _mm_storeu_si128((__m128i *)(o + x), d); }
+            __m128i far = _mm_xor_si128(_mm_cmpeq_epi8(_mm_subs_epu8(d, limit), zero), all), a = _mm_unpacklo_epi8(d, zero), b = _mm_unpackhi_epi8(d, zero);
+            _mm_storeu_si128((__m128i *)(f + x), _mm_or_si128(_mm_mullo_epi16(a, a), _mm_unpacklo_epi8(far, far)));
+            _mm_storeu_si128((__m128i *)(f + x + 8), _mm_or_si128(_mm_mullo_epi16(b, b), _mm_unpackhi_epi8(far, far)));
+            some[near + x / 16] = _mm_movemask_epi8(far) != 0xFFFF;
+        }
+        for (int x = 0; x < wide; x += 16) {         /* along the row: the nearest of all, going further to both sides */
+            float s[16]; int any = 0;
+            for (int k = 0; k <= 2 * near; k++) any |= some[x / 16 + k];
+            __m128i a = beyond, b = beyond;
+            if (any) {
+                a = IN(f + x); b = IN(f + x + 8);
+                for (int d = 1; d <= most; d++) {
+                    __m128i dd = _mm_set1_epi16((short)(d * d));
+                    if (_mm_testz_si128(_mm_or_si128(_mm_subs_epu16(a, dd), _mm_subs_epu16(b, dd)), all)) break;      /* none gets any nearer */
+                    a = _mm_min_epu16(a, _mm_adds_epu16(_mm_min_epu16(IN(f + x - d), IN(f + x + d)), dd));
+                    b = _mm_min_epu16(b, _mm_adds_epu16(_mm_min_epu16(IN(f + x + 8 - d), IN(f + x + 8 + d)), dd));
+                }
+                a = _mm_min_epu16(a, beyond); b = _mm_min_epu16(b, beyond);
             }
-            k++; v[k] = q; z[k] = k ? s : -1e18; z[k + 1] = 1e18;
-        }
-        if (k < 0) continue;                         /* nothing but set pixels anywhere */
-        for (int q = 0, i = 0; q < w; q++) {
-            while (z[i + 1] < q) i++;
-            double d = q - v[i]; o[q] = (float)sqrt(d * d + f[v[i]]);
+            float *q = x + 16 <= w ? to + x : s;
+            _mm_storeu_ps(q, _mm_sqrt_ps(_mm_cvtepi32_ps(_mm_unpacklo_epi16(a, zero)))); _mm_storeu_ps(q + 4, _mm_sqrt_ps(_mm_cvtepi32_ps(_mm_unpackhi_epi16(a, zero))));
+            _mm_storeu_ps(q + 8, _mm_sqrt_ps(_mm_cvtepi32_ps(_mm_unpacklo_epi16(b, zero)))); _mm_storeu_ps(q + 12, _mm_sqrt_ps(_mm_cvtepi32_ps(_mm_unpackhi_epi16(b, zero))));
+            if (q == s) memcpy(to + x, s, sizeof(float) * (w - x));
         }
     }
-    free(v); free(z); free(f);
+    free(up); free(row); free(some); free(side);
     return 0;
 }
+#undef IN

@@ -20,18 +20,17 @@ def region(w, h, k):
 
 def has_rule(strip, tol=30.0, need=0.8):
     """strip: HxWx3 array grabbed from region(). True if a game rule is in it."""
-    a = np.asarray(strip, dtype=np.float32)[..., :3]
-    h = a.shape[0]
-    for y in range(3, h - 6):
-        bg = (a[y - 3] + a[y + 5]) / 2.0          # what is just above and below the line
-        visible = np.abs(RULE_RGB - bg).max(axis=1) > 50
-        if visible.mean() < 0.5:
-            continue
-        expected = RULE_ALPHA * RULE_RGB + (1 - RULE_ALPHA) * bg
-        ok = (np.abs(a[y] - expected).max(axis=1) < tol) & (np.abs(a[y + 1] - expected).max(axis=1) < tol)
-        if ok[visible].mean() >= need:
-            return True
-    return False
+    visible, ok = False, True
+    for c in (2, 0, 1):                           # (blue first: most of the time it alone tells that there is none)
+        a = np.asarray(strip)[..., c].astype(np.float32)
+        bg = (a[:-9] + a[8:-1]) / 2.0             # what is just above and below the line, for every row it may be in
+        expected = RULE_ALPHA * RULE_RGB[c] + (1 - RULE_ALPHA) * bg
+        ok &= (np.abs(a[3:-6] - expected) < tol) & (np.abs(a[4:-5] - expected) < tol)
+        if not ok.any():
+            return False
+        visible |= np.abs(RULE_RGB[c] - bg) > 50
+    seen, right = np.count_nonzero(visible, axis=1), np.count_nonzero(ok & visible, axis=1)
+    return bool(((seen / visible.shape[1] >= 0.5) & (right / np.maximum(seen, 1) >= need)).any())
 
 
 # ---------- the game's subtitle text itself (also when there is no name and no rule) ----------
@@ -83,23 +82,37 @@ def text_region(w, h, k):
 
 def _near(mask, r):
     """True within r pixels (to the sides, up and down) of a True pixel."""
-    n = 2 * r + 1
-    sums = np.pad(mask, ((r + 1, r), (r + 1, r))).astype(np.int32).cumsum(0).cumsum(1)
-    return sums[n:, n:] - sums[:-n, n:] - sums[n:, :-n] + sums[:-n, :-n] > 0
+    out = np.pad(mask, r)
+    for a in (out, out.T):
+        reach = 1                                 # every pixel knows of so many, itself and those after it
+        while reach < 2 * r + 1:
+            step = min(reach, 2 * r + 1 - reach)
+            a[:-step] |= a[step:]
+            reach += step
+    return out[:mask.shape[0], :mask.shape[1]]
 
 
 def has_text(img, k, rows=GENSHIN):
     """img: HxWx3 grabbed from rows.region(). True if a line of the game's subtitle text is there:
     letters with something dark around them, centred, on one of the game's text baselines."""
-    a = np.asarray(img)[..., :3].astype(np.int16)
-    dark = a.max(axis=2) <= rows.dark
-    letters = rows.colour(a[..., 0], a[..., 1], a[..., 2]) & _near(dark, max(1, int(round(3 * k))))
-    h, w = letters.shape
-    cx = w / 2.0
+    img = np.asarray(img)
+    h, w = img.shape[:2]
+
+    def colours(part):
+        return (part[..., c].astype(np.int16) for c in range(3))
+
+    maybe = []                             # (most of the time hardly anything there has the colour of the letters)
     for base in rows.baselines:
         y1, y0 = int((base - rows.top - 3) * k), int((base - rows.top - rows.capitals + 5) * k)
-        if y0 < 0 or y1 > h:
-            continue
+        if 0 <= y0 and y1 <= h and np.count_nonzero(rows.colour(*colours(img[y0:y1])).any(axis=0)) >= 20 * k:
+            maybe.append((base, y0, y1))
+    if not maybe:
+        return False
+    r, g, b = colours(img)
+    dark = (r <= rows.dark) & (g <= rows.dark) & (b <= rows.dark)
+    letters = rows.colour(r, g, b) & _near(dark, max(1, int(round(3 * k))))
+    cx = w / 2.0
+    for base, y0, y1 in maybe:
         row = letters[y0:y1]
         if rows.line:
             at = int((base - rows.top - rows.line) * k) - y0
@@ -131,8 +144,8 @@ def has_text(img, k, rows=GENSHIN):
 
 # ---------- each game ----------
 # Is the game writing something itself? 2: surely; 1: it looks like it (numbers and notices of a fight may, for a
-# moment); 0: no. grab: gives what is on a part (x0, y0, x1, y1) of the game's picture of w x h pixels; k: its scale;
-# fight: only what it writes in battles (True), or only what it writes elsewhere (False)
+# moment); 0: no. grab: gives what is on a part (x0, y0, x1, y1) of the game's picture of w x h pixels, good until the
+# next time; k: its scale; fight: only what it writes in battles (True), or only what it writes elsewhere (False)
 def genshin(grab, w, h, k, fight=None):
     r, t = region(w, h, k), text_region(w, h, k)
     box = max(0, min(r[0], t[0])), max(0, min(r[1], t[1])), min(w, max(r[2], t[2])), min(h, max(r[3], t[3]))
@@ -238,7 +251,7 @@ def is_bright(grab, w, h, k, above=False):
     above and below ours."""
     side, thick = round(210 * k), max(1, round(4 * k))
     where = (round(112 * k), round(158 * k)) if above else (h - round(65 * k), h - thick)
-    rows = [np.asarray(grab((side, y, w - side, y + thick)))[:, ::4] for y in where]
+    rows = [np.array(grab((side, y, w - side, y + thick)))[:, ::4] for y in where]
     return float(np.percentile(np.concatenate(rows), 10)) > 140
 
 
@@ -270,7 +283,8 @@ class Icons:
     def gone(self, shot, k, now, pointer):
         """Have they just been taken away? pointer: whether the mouse's pointer can be seen. (It can in the menus, and
         those may stay open for long.)"""
-        light = shot.min(axis=2)[round(20 * k):round(76 * k)]
+        r, g, b = (shot[round(20 * k):round(76 * k), :, c] for c in range(3))
+        light = np.minimum(np.minimum(r, g), b)
         before, self.last = self.last, light
         if self.icons is not None:
             there, least = self.icons

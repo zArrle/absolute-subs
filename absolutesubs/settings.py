@@ -11,9 +11,11 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 from . import __version__, config, texts, words
 from .fonts import FAMILY, find_font, has_letters
+from .log import log_quietly
+from .programs import GAMES as PROGRAMS
 from .starrail import LOOKS
+from .startup import only_one
 from .voices import GAMES
-from .window import GAMES as PROGRAMS
 from .window import enable_dpi_awareness, installed
 
 BACK, FIELD, LINE = "#1d202b", "#2a2e3c", "#343949"
@@ -471,8 +473,6 @@ class Window:
 
 
 def main():
-    from .session import log_quietly, only_one
-
     if not only_one("AbsoluteSubsSettings"):
         if sys.platform == "win32":      # it is open already: bring it to the front
             import ctypes

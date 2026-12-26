@@ -1,4 +1,4 @@
-"""Start with Windows, and starting our own processes."""
+"""Start with Windows, and our own processes: starting them, and only one of a kind."""
 import os
 import subprocess
 import sys
@@ -20,6 +20,23 @@ def command(*args):
 
 def start(*args):
     return subprocess.Popen(command(*args), close_fds=True, cwd=config.PROGRAM)
+
+
+def only_one(name="AbsoluteSubsIsRunning"):
+    """False if another one is already running: two of them for one game would draw every subtitle twice."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+    from ctypes import wintypes as wt
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateMutexW.argtypes, k.CreateMutexW.restype = [ctypes.c_void_p, wt.BOOL, wt.LPCWSTR], wt.HANDLE
+    handle = k.CreateMutexW(None, False, name)
+    only_one.handles.append(handle)                                       # kept until we exit
+    return bool(handle) and ctypes.get_last_error() != 183                # ERROR_ALREADY_EXISTS
+
+
+only_one.handles = []
 
 
 def with_windows():

@@ -1,19 +1,24 @@
 """Subtitles are drawn whole, where the games draw theirs, at every size of the game's picture."""
+import io
+import itertools
 import os
 import queue
+import sys
+import tempfile
 import time
 import unittest
 from unittest import mock
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from test_data import DATA, load
 
 from absolutesubs import config
-from absolutesubs.fonts import find_font, has_letters
+from absolutesubs.fonts import find_font, has_letters, of_size
 from absolutesubs.gamecheck import (CHECKS, INK, PAGES, PAPER, Icons, Page, _way_out, genshin_page, is_bright, is_fight,
                                     star_rail_page)
-from absolutesubs.overlay import BASELINE, STRIP_TOP, Overlay, Turn, premultiplied, scale_of
+from absolutesubs.native import distance
+from absolutesubs.overlay import BASELINE, STRIP_TOP, Overlay, Turn, _Layer, premultiplied, scale_of
 from absolutesubs.starrail import LOOKS, PLACES
 from absolutesubs.words import WORDS
 
@@ -31,6 +36,17 @@ def landscape(w, h):
     rng = np.random.default_rng(3)
     small = Image.fromarray(rng.integers(0, 256, (9, 16, 3), dtype=np.uint8))
     return small.resize((w, h), Image.BICUBIC)
+
+
+def between(old, new, t):
+    """The old picture on its way to the new one: it goes in the first six tenths of the time, the new one comes in the
+    last seven."""
+    if t >= 1:
+        return new
+    mixed = old.astype(np.float32) * max(0.0, 1.0 - t / 0.6) + new.astype(np.float32) * max(0.0, (t - 0.3) / 0.7)
+    same = (old == new).all(axis=2)
+    mixed[same] = new[same]
+    return mixed.astype(np.uint8)
 
 
 class Drawing(unittest.TestCase):
@@ -145,20 +161,65 @@ class Drawing(unittest.TestCase):
             tops = {self.rows_drawn(r, text=t, rows=2, **extra)[0] for t in ("A short end.", long)}
             self.assertEqual(len(tops), 1, (game, extra, tops))
 
+    def test_the_distance_to_the_letters(self):
+        """Exact as far as a style reaches, for pictures of every width: 16 pixels are looked at at a time."""
+        rng = np.random.default_rng(2)
+        for w, h, most in itertools.product((1, 7, 16, 33, 70), (1, 2, 25), (1, 9, 40, 250)):
+            for free in (0.5, 0.05, 1 / w / h, 0.0):
+                mask = rng.random((h, w)) >= free
+                ys, xs = np.nonzero(~mask)
+                y, x = np.mgrid[:h, :w]
+                far = np.hypot(y[..., None] - ys, x[..., None] - xs).min(axis=2, initial=1e9).astype(np.float32)
+                d = distance(mask, most)
+                self.assertEqual(d[far <= most].tolist(), far[far <= most].tolist(), (w, h, most, free))
+                self.assertTrue((d[far > most] > most).all(), (w, h, most, free))
+
+    def test_only_as_large_as_what_there_is_to_see(self):
+        """...and the same pixels as if all of the strip were drawn: nothing is cut off, nothing is a little beside."""
+        long = "A line that is long enough to be broken into two rows, as many of them are."
+        extras = {"genshin": ({}, {"rows": 2}),
+                  "starrail": ({}, {"battle": True}, {"page": True}, {"page": True, "team": True, "bright": True})}
+        for (w, h, scale), game, background in itertools.product(
+                ((1920, 1080, 1.0), (1366, 768, 0.85), (3840, 2160, 1.0), (640, 360, 1.3)), LOOKS, (False, True)):
+            r = renderer(w, h, game=game, background=background, text_scale=scale)
+            one, two = ({"speaker": who, "text": text} for who, text in (("Amber Fox", long), ("", "Hello!")))
+            for items in [[dict(one, **extra)] for extra in extras[game]] + [[two], [one, two]]:
+                with self.subTest(game, w=w, h=h, items=items, background=background, scale=scale):
+                    self.check_size(r, items)
+
+    def check_size(self, r, items):
+        im, (left, top) = r.draw(items)
+        small, whole = np.zeros((r.H, r.W, 4), np.uint8), Image.new("RGBA", (r.W, r.H))
+        small[top:top + im.height, left:left + im.width] = np.asarray(im)
+        self.assertTrue((np.asarray(r.render(items)) == small).all())
+        for name in ("_haze", "_shade", "_rule"):                    # (each of them is drawn by itself first)
+            usual = getattr(type(r), name)
+
+            def larger(*args, usual=usual, name=name):
+                parts = usual(r, *args)
+                for part, _, _ in parts if name == "_rule" else ():
+                    a = np.asarray(part)[..., 3]
+                    self.assertFalse(a[0].any() or a[-1].any() or a[:, 0].any() or a[:, -1].any())
+                return [(whole, 0, 0)] + parts
+            setattr(r, name, larger)
+        im, at = r.draw(items)
+        self.assertEqual((im.size, at), ((r.W, r.H), (0, 0)))
+        self.assertTrue((np.asarray(im) == small).all())
+        for name in ("_haze", "_shade", "_rule"):
+            delattr(r, name)
+
     def test_from_one_picture_to_the_next(self):
+        """What is in both stays as it is, all of the rest goes and comes."""
         r = renderer()
         old, new = (premultiplied(r.render([{"speaker": "Amber Fox", "text": t, "rows": 1}])) for t in ("One two three", "Four five"))
-        turn, name = Turn(old, new, 0.2, 10.0), None
-        for t in (10.0, 10.05, 10.1, 10.15, 10.19):
+        turn, same = Turn(old, new, 0.2, 10.0), (old == new).all(axis=2)
+        self.assertGreater(new[same][..., 3].sum(), 10000)              # the name
+        for t in (10.0, 10.05, 10.1, 10.15, 10.19, 10.21):
             part, over = turn.at(t)
-            self.assertFalse(over)
-            self.assertTrue((part[turn.same] == turn.last[turn.same]).all())
-            name = part[turn.same][..., 3].sum()
-        self.assertGreater(name, 10000)              # the name was there all the time
-        part, over = turn.at(10.21)
-        whole = old.copy()
-        whole[turn.part] = part
-        self.assertTrue(over and (whole == new).all())
+            whole = old.copy()
+            whole[turn.part] = part
+            self.assertEqual(over, t > 10.2)
+            self.assertTrue((whole == between(old, new, (t - 10.0) / 0.2)).all())
 
     def test_the_pages_of_the_menus(self):
         for w, h in ((1920, 1080), (2560, 1440), (3840, 2160), (2560, 1080), (1280, 720)):
@@ -245,6 +306,11 @@ class Drawing(unittest.TestCase):
                 (esc, False, 1, (False, False, False, False))):
             self.assertEqual(tuple(map(o._at_home, (world, team, fight, idle))), seen)
         self.assertTrue(o._at_home({"notice": True}))
+        # the page on which a newcomer was chosen closes just when they begin to speak
+        line = {"team": True, "page": False, "battle": False, "shown_at": 10.0}
+        for o.page_at, o.page, seen in ((9.8, one, True), (10.01, another, True), (10.04, another, True), (11.0, None, True),
+                                        (12.0, one, False)):
+            self.assertEqual(o._at_home(line), seen, o.page_at)
 
     def test_the_icons_may_go_for_something_else(self):
         """...than a menu. In Star Rail's world somebody is struck: what they say with a technique stays. In Genshin
@@ -419,6 +485,27 @@ class Drawing(unittest.TestCase):
                     if here is not None:
                         self.assertEqual(talks(not here), 0)
 
+    def test_a_font_in_a_folder_that_is_not_english(self):
+        """It isn't read into memory for every size of the letters, and nobody is left in its folder."""
+        letters, here = ImageFont.load_default(20).font_bytes, os.getcwd()
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(sys, "platform", "win32"):
+            for folder, name, read in (("Games", "zh-cn.ttf", False), ("Игры", "zh-cn.ttf", False),
+                                       ("Игры", "шрифт.ttf", True)):
+                path = os.path.join(d, folder, name)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as fh:
+                    fh.write(letters)
+                if not d.isascii():
+                    continue
+                font = of_size(path, 26.6)
+                self.assertEqual((hasattr(font, "font_bytes"), os.getcwd()), (read, here))
+                self.assertEqual(font.getbbox("Amber"), ImageFont.truetype(
+                    io.BytesIO(letters), 26.6, layout_engine=ImageFont.Layout.BASIC).getbbox("Amber"))
+                del font
+            self.assertRaises(OSError, of_size, os.path.join(d, "Игры", "nothing.ttf"), 20)
+            self.assertRaises(OSError, of_size, os.path.join(d, "Нет", "nothing.ttf"), 20)
+            self.assertEqual(os.getcwd(), here)
+
     def test_what_the_user_may_change(self):
         item = [{"speaker": "Amber Fox", "text": "Hello there!"}]
         size = [np.count_nonzero(np.asarray(renderer(text_scale=s).render(item))[..., 3] > 60) for s in (0.7, 1.0, 1.6)]
@@ -427,6 +514,143 @@ class Drawing(unittest.TestCase):
         without = np.asarray(renderer(show_speaker=False).render(item))[..., 3]
         self.assertLess(np.count_nonzero(without > 60), size[1] * 0.7)
         self.assertFalse(np.asarray(renderer().render([])).any())
+
+
+class Windows:
+    """In place of Windows: what a see-through window looks like after every UpdateLayeredWindow."""
+
+    class Picture:
+        screen = 7
+
+        def __init__(self, w, h):
+            self.w, self.h, self.dc, self.pixels = w, h, self, np.full((h, w, 4), 99, np.uint8)
+
+        def close(self):
+            self.dc = self.pixels = None
+
+    def __init__(self, opacity_alone=True):
+        self.sent, self.sizes, self.opacity_alone = [], [], opacity_alone
+        self.picture, self.alpha, self.at, self.UpdateLayeredWindow = None, 0, None, self
+
+    def __call__(self, hwnd, screen, at, size, dc, source, key, how, flags):
+        if dc is None:
+            if not self.opacity_alone or self.picture is None:
+                return 0
+        else:
+            size, source = size._obj, source._obj
+            self.picture = dc.pixels[source.y:source.y + size.cy, source.x:source.x + size.cx].copy()
+            self.sizes.append((size.cx, size.cy))
+        self.at, self.alpha = (at._obj.x, at._obj.y) if at else self.at, how._obj.alpha
+        self.sent.append(dc is not None)
+        return 1
+
+    def seen(self, w, h):
+        """...on a black screen of this size"""
+        out, (x, y), (n, m) = np.zeros((h, w, 4), np.uint8), self.at, self.picture.shape[:2]
+        out[y:y + n, x:x + m] = np.round(self.picture * (self.alpha / 255))
+        return out
+
+
+class OurWindow(unittest.TestCase):
+    """It is only as large as what there is to see, and that is where it always was."""
+
+    def layer(self, windows):
+        for p in (mock.patch("absolutesubs.overlay.Picture", Windows.Picture),
+                  mock.patch("ctypes.WinDLL", lambda name: windows, create=True),
+                  mock.patch("absolutesubs.overlay.time.monotonic", lambda: self.now)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.now = 50.0
+        return _Layer(1, 3, 432)
+
+    def test_every_moment_looks_as_before(self):
+        for opacity_alone, background in ((True, False), (False, True)):     # (should a Windows not change that alone)
+            self.check(Windows(opacity_alone), renderer(1280, 720, background=background))
+
+    def check(self, windows, r):
+        layer, x, y = self.layer(windows), 3, 432
+        self.assertEqual((windows.sizes, windows.alpha), ([(1, 1)], 0))
+        texts = "Hello!", "A line that is long enough to be broken into two rows, because the characters like to talk.", "Yes?"
+        drawn = [(premultiplied(r.render(i)), r.draw(i)) for i in ([{"speaker": "Amber Fox", "text": t}] for t in texts)]
+
+        def looks_like(whole, alpha):
+            wanted = np.zeros((y + r.H, r.W + x, 4), np.uint8)
+            wanted[y:, x:] = np.round(whole * (alpha / 255))
+            self.assertTrue((windows.seen(r.W + x, y + r.H) == wanted).all(), (alpha, windows.sizes))
+
+        before = drawn[0][0]
+        layer.push(drawn[0][1], 0)                                   # it comes
+        for alpha in (0, 80.7, 255):
+            layer.blend(alpha)
+            looks_like(before, int(alpha))
+        sent = len(windows.sent)
+        layer.blend(255)
+        self.assertEqual(len(windows.sent), sent)                    # nothing has changed
+        for whole, small in drawn[1:]:                               # another line, a longer one and a shorter one
+            layer.push(small, 255, 0.2)
+            looks_like(before, 255)
+            begun = self.now
+            while layer.turn:
+                self.now += 0.0156
+                layer.go_on(255)
+                looks_like(between(before, whole, (self.now - begun) / 0.2), 255)
+            self.assertAlmostEqual(self.now - begun, 0.2, delta=0.016)
+            before = whole
+        layer.y -= 130                                               # clear of the game's own text
+        layer.blend(255)
+        self.assertEqual(windows.at[1], 432 - 130 + layer.box[1])
+        layer.y += 130
+        for alpha in (200, 17, 0):                                   # it goes
+            layer.blend(alpha)
+            looks_like(before, alpha)
+        layer.push(None, 0)
+        self.assertEqual((windows.sizes[-1], windows.alpha), ((1, 1), 0))
+        layer.push(drawn[0][1], 0)
+        layer.blend(255)
+        looks_like(drawn[0][0], 255)
+        self.assertEqual(windows.sizes[-1], drawn[0][1][0].size)
+        self.assertLess(max(w * h for w, h in windows.sizes), 0.2 * r.W * r.H)
+        self.assertEqual(sum(windows.sent) < len(windows.sent), windows.opacity_alone)
+
+    def clock(self, **more):
+        o = object.__new__(Overlay)
+        o.alpha = o.target_alpha = 0.0
+        o.items, o.layer, o.hwnd, o.which_page, o.state = [], mock.Mock(turn=None), 1, 1, {"game_active": True}
+        o.next_look, o.next_check, o.next_page, o.next_settings = (100.0 + s for s in (0.05, 0.25, 0.3, 1.0))
+        for name, value in more.items():
+            setattr(o, name, value)
+        with mock.patch("absolutesubs.overlay.time.monotonic", lambda: 100.0):
+            return o._rest()
+
+    def test_the_clock_sleeps_until_something_is_due(self):
+        for due, more in ((50, {}),                                  # is the game still in front?
+                          (20, {"next_check": 100.02}), (30, {"next_page": 100.03}),
+                          (50, {"next_page": 99.0, "which_page": None}),
+                          (50, {"state": {"game_active": False}, "next_check": 1.0, "next_page": 1.0})):
+            self.assertIn(self.clock(**more), (due + 1, due + 2), more)          # (not a moment before it is due)
+        for late in ("next_look", "next_check", "next_page", "next_settings"):
+            self.assertEqual(self.clock(**{late: 99.0}), 15)         # it took so long that this is due already
+        self.assertEqual(self.clock(items=[1]), 15)
+        self.assertEqual(self.clock(items=[1], alpha=20.0), 8)
+        self.assertEqual(self.clock(items=[1], layer=mock.Mock(turn=1)), 8)
+
+    def test_a_line_after_a_sleep_comes_as_gently(self):
+        o, now = object.__new__(Overlay), [100.0]
+        o.cfg = dict(config.DEFAULTS, print_debug=False)
+        o.inbox, o.keys_pressed, o.state, o.watch = queue.Queue(), queue.Queue(), {"game_active": True, "voice_at": 100.0}, None
+        o.hwnd, o.layer, o.page, o.leaving, o.turns, o.off, o.hushed = None, None, None, False, False, False, False
+        o.which_page, o.items, o.renderer, o._redraw, o._stand = None, [], renderer(), mock.Mock(), mock.Mock()
+        o.next_check = o.next_look = o.next_settings = o.next_page = float("inf")
+        o.alpha = o.target_alpha = o.game_busy_until = 0.0
+        with mock.patch("absolutesubs.overlay.time.monotonic", lambda: now[0]):
+            o.stepped = 99.95
+            o.inbox.put({"text": "Show them.", "speaker": "Danica", "start_at": 99.9, "est": 1.0, "done": False})
+            o._step()
+            first = o.alpha
+            now[0] += 0.0156
+            o._step()
+        self.assertAlmostEqual(first, 255 * 0.015 / (0.18 * 0.35), delta=0.1)
+        self.assertAlmostEqual(o.alpha - first, 255 * 0.0156 / (0.18 * 0.35), delta=0.1)
 
 
 class MakingWay(unittest.TestCase):

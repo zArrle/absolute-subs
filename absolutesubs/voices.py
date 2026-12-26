@@ -173,6 +173,12 @@ class GameVoices:
         except OSError:
             pass
 
+    def now(self):
+        """What everything that is learned from the sounds depends on: the packages, which line is where in them, and of
+        what kind it is."""
+        kinds = [[v for k, v in l.items() if k not in ("text", "speaker", "alone")] for l in self.lines]
+        return self._packages_now() + [zlib.crc32(json.dumps([kinds, self.where]).encode())]
+
     def set_text(self, language):
         """The texts in this language from now on (in English if there are none)."""
         try:

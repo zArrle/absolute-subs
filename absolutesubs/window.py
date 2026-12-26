@@ -6,7 +6,8 @@ import sys
 
 import numpy as np
 
-GAMES = ("GenshinImpact.exe", "YuanShen.exe", "StarRail.exe")
+from .programs import GAMES
+
 TITLES = {"GenshinImpact.exe": ("Genshin Impact",), "YuanShen.exe": ("原神",),
           "StarRail.exe": ("Honkai: Star Rail", "崩坏：星穹铁道", "崩壞：星穹鐵道")}
 
@@ -94,16 +95,24 @@ class Picture:
             self.dc = self.pixels = None
 
 
-def grab(x, y, w, h):
-    """What is on the screen there: h x w x 3 (red, green, blue)."""
-    p = Picture(w, h)
+def grab(x, y, w, h, picture=None):
+    """What is on the screen there: h x w x 3 (red, green, blue). picture: one that is large enough, for whoever looks again
+    and again: what is given then is a part of it, good until the next time."""
+    p = picture or Picture(w, h)
     try:
-        if not _g.BitBlt(p.dc, 0, 0, w, h, p.screen, x, y, 0x00CC0020):      # SRCCOPY
+        if picture:
+            p.pixels[:h, :w] = 0                  # (what lies beside the screen is black)
+        screen = _u.GetDC(None)
+        done = _g.BitBlt(p.dc, 0, 0, w, h, screen, x, y, 0x00CC0020)      # SRCCOPY
+        _u.ReleaseDC(None, screen)
+        if not done:
             raise OSError("the screen can't be read")
         _g.GdiFlush()
-        return p.pixels[..., 2::-1].copy()
+        there = p.pixels[:h, :w, 2::-1]
+        return there if picture else there.copy()
     finally:
-        p.close()
+        if not picture:
+            p.close()
 
 
 def pointer_shown():
@@ -180,7 +189,8 @@ class GameWatch:
         hwnd = _u.GetForegroundWindow()
         if not hwnd or _u.IsIconic(hwnd):
             return None
-        if self._last[0] != hwnd:
+        last = self._last                # (another thread may be asking at the same time)
+        if last[0] != hwnd:
             pid = wt.DWORD()
             _u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
             exe = program_of(pid.value)
@@ -190,8 +200,8 @@ class GameWatch:
                 ours = title.value.strip() in self._titles
             else:
                 ours = exe.replace("/", "\\").rsplit("\\", 1)[-1].lower() in self._names
-            self._last = (hwnd, pid.value if ours else None)
-        if self._last[1] is None:
+            last = self._last = (hwnd, pid.value if ours else None)
+        if last[1] is None:
             return None
         r, p = wt.RECT(), wt.POINT(0, 0)
         if not _u.GetClientRect(hwnd, ctypes.byref(r)) or not _u.ClientToScreen(hwnd, ctypes.byref(p)):
@@ -200,4 +210,4 @@ class GameWatch:
         if r.right < 320 or r.bottom < 180:
             return None                  # still being opened
         self._game = hwnd
-        return self._last[1], (p.x, p.y, r.right, r.bottom)
+        return last[1], (p.x, p.y, r.right, r.bottom)

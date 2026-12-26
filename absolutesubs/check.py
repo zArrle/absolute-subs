@@ -170,8 +170,8 @@ def the_icon():
 
 @test
 def the_game():
-    from .gameaudio import find_process
-    from .window import GAMES, program_of
+    from .programs import GAMES, find_process
+    from .window import program_of
 
     me = find_process([os.path.basename(sys.executable)])
     assert me and program_of(me), "Windows doesn't tell which programs are running"

@@ -40,6 +40,36 @@ class Native(unittest.TestCase):
         np.testing.assert_allclose(found[:3], found[3:], atol=1e-3)
         np.testing.assert_allclose(flats[0], flats[1], atol=1e-3)
 
+    def test_it_is_what_the_formula_says(self):
+        """The search against the plain correlation, for every line: where it agrees best, and how well."""
+        rng = np.random.default_rng(5)
+        try:
+            for kind in (0, -1):
+                native.LIB.hv_fast(kind)
+                for n, lx in ((2048, 1000), (4096, 1600), (8192, 4000)):
+                    lines = [rng.standard_normal(n) * (np.arange(n) % 1500 < 900) for _ in range(9)]
+                    banks = [native.Bank(n, lx, k, half=True) for k in (4, 5, 3)]
+                    for k, h in enumerate(lines):
+                        if k != 2:                           # (its place stays empty)
+                            banks[k > 3].put(k - 4 * (k > 3), h)
+                    x = rng.standard_normal(lx) + lines[6][320:320 + lx]
+                    found = native.Bank.search_all(banks, x, 0.0)
+                    self.assertEqual([h[0] for h in found[0]] + [4 + h[0] for h in found[1]], [0, 1, 3, 4, 5, 6, 7, 8])
+                    self.assertEqual(found[2], [])
+                    for i, lag, r in found[0] + [(4 + i, lag, r) for i, lag, r in found[1]]:
+                        spectrum = lambda v: np.fft.rfft(v, n)[:n // 4]                     # up to 2 kHz
+                        low = np.fft.irfft(spectrum(lines[i]), n // 2) / 2
+                        c = np.fft.irfft(np.conj(spectrum(x)) * spectrum(lines[i]), n // 2)[:(n - lx) // 32 * 16] / 2
+                        e = np.cumsum(np.concatenate([[0], low ** 2]))
+                        at = np.arange(len(c)) // 8 * 8                                     # (the energy at every 8th place)
+                        size = np.sqrt((e[np.minimum(at + lx // 2, len(e) - 1)] - e[at]) * (np.abs(spectrum(x)[1:]) ** 2).sum() * 4 / n)
+                        self.assertAlmostEqual(r, float((c / size).max()), delta=0.004)     # (the lines are kept with 8 bits)
+                        self.assertAlmostEqual(r, float((c / size)[lag // 2]), delta=0.004)
+                        self.assertEqual(i == 6, r > 0.3)
+                    self.assertEqual({lag for i, lag, _ in found[1] if i == 2}, {320})
+        finally:
+            native.LIB.hv_fast(-1)
+
 
 class Voices(unittest.TestCase):
     def game(self, make):

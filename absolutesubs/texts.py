@@ -4,12 +4,9 @@ After a game update the project's repository gets new texts by itself (see .gith
 data/index.json there says what is current; only the files needed are fetched, checked against it, and put
 into the user's folder. They are plain lists of texts: nothing in them can run.
 """
-import hashlib
 import json
 import os
-import shutil
 import time
-import urllib.request
 
 from . import __version__, config
 
@@ -46,6 +43,8 @@ def folder(game, language="EN"):
 
 def _fetch(name, seconds):
     """From the first address that answers; from then on that one is asked first."""
+    import urllib.request                 # (only now: it brings much with it, and is needed a few times a day at most)
+
     for left in range(len(HOMES) - 1, -1, -1):
         request = urllib.request.Request(HOMES[0] + name, headers={"User-Agent": f"Absolute-Subs/{__version__}"})
         try:
@@ -63,6 +62,9 @@ def _fetch(name, seconds):
 
 def update(game, language="EN", fetch=None):
     """Fetch newer texts of a game if there are any. Returns the game's version they are for, or None."""
+    import hashlib
+    import shutil
+
     fetch = fetch or _fetch
     index = json.loads(fetch("index.json", 5))
     _note_program(str(index.get("program") or ""))

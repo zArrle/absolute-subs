@@ -159,7 +159,7 @@ class StarRailRenderer(Renderer):
         return runs, rules
 
     # ---------- what is drawn besides the letters ----------
-    def _rule(self, canvas, y, reach, half_name):
+    def _rule(self, y, reach, half_name):
         """The two lines beside a name: they begin with a dot near it, and end in a ring."""
         k, s = self.k, 4
         thick = max(1, _px(k))
@@ -180,11 +180,12 @@ class StarRailRenderer(Renderer):
             disc(near, DOT, max(DOT_ALPHA, RULE_ALPHA))
         disc(reach, RING, RING_ALPHA)
         disc(reach, RING - RING_WIDTH, 0)
-        right = big.resize((big.width // s, big.height // s), Image.BOX)
+        right, out = big.resize((big.width // s, big.height // s), Image.BOX), []
         for x, part in ((int(self.cx), right), (int(self.cx) - right.width, right.transpose(Image.FLIP_LEFT_RIGHT))):
             strip = Image.new("RGBA", part.size, RULE_RGB + (0,))
             strip.putalpha(part)
-            canvas.alpha_composite(strip, (max(0, x), max(0, top)), (max(0, -x), max(0, -top)))
+            out.append((strip.crop((max(0, -x), max(0, -top), *strip.size)), max(0, x), max(0, top)))
+        return out
 
 
 LOOKS = {"genshin": Renderer, "starrail": StarRailRenderer}

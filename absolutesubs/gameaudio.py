@@ -4,11 +4,11 @@ Videos, music and calls never reach the subtitles this way: Windows hands over j
 game itself plays. Plain ctypes, nothing to install.
 """
 import ctypes
-import sys
 import threading
 import time
 import uuid
 from ctypes import POINTER, byref, c_int32, c_int64, c_uint8, c_uint16, c_uint32, c_uint64, c_void_p
+from functools import partial
 
 import numpy as np
 
@@ -68,11 +68,15 @@ def _check(what, hr):
         raise AudioError(what, hr)
 
 
+def _method(obj, index, *types):
+    """A COM method, ready to be called."""
+    table = ctypes.cast(obj, POINTER(POINTER(c_void_p)))[0]
+    return partial(FUNC(c_int32, c_void_p, *types)(table[index]), obj)
+
+
 def _call(obj, index, *args):
     """Call a COM method: args are (type, value) pairs."""
-    table = ctypes.cast(obj, POINTER(POINTER(c_void_p)))[0]
-    fn = FUNC(c_int32, c_void_p, *[t for t, _ in args])(table[index])
-    return fn(obj, *[v for _, v in args])
+    return _method(obj, index, *[t for t, _ in args])(*[v for _, v in args])
 
 
 class _Done:
@@ -220,10 +224,10 @@ class GameCapture:
             ready = self.win.create_event(None, 0, 0, None)
             _check("SetEventHandle", _call(client, CLIENT_SET_EVENT, (c_void_p, ready)))
             _check("Start", _call(client, CLIENT_START))
-            self.running, flow = True, Flow(RATE)
+            self.running, flow, ways = True, Flow(RATE), self._ways(capture)
             while not self._stop.is_set():
                 self.win.wait(ready, 40)
-                parts = self._drain(capture)
+                parts = self._drain(*ways)
                 n = flow.missing(sum(len(p) for p in parts), time.perf_counter())
                 if n:
                     self.push(np.zeros(n, dtype=np.float32))
@@ -237,60 +241,29 @@ class GameCapture:
             if ready:
                 self.win.close(ready)
 
-    def _drain(self, capture):
+    @staticmethod
+    def _ways(capture):
+        """What _drain needs, a hundred times a second"""
+        return (_method(capture, CAPTURE_NEXT_PACKET, POINTER(c_uint32)),
+                _method(capture, CAPTURE_GET_BUFFER, POINTER(c_void_p), POINTER(c_uint32), POINTER(c_uint32),
+                        POINTER(c_uint64), POINTER(c_uint64)),
+                _method(capture, CAPTURE_RELEASE_BUFFER, c_uint32))
+
+    def _drain(self, next_packet, get_buffer, release_buffer):
         """The sound that has come since the last time."""
-        n, parts = c_uint32(), []
+        n, data, frames, flags, parts = c_uint32(), c_void_p(), c_uint32(), c_uint32(), []
         while True:
-            _check("GetNextPacketSize", _call(capture, CAPTURE_NEXT_PACKET, (POINTER(c_uint32), byref(n))))
+            _check("GetNextPacketSize", next_packet(byref(n)))
             if not n.value:
                 return parts
-            data, frames, flags = c_void_p(), c_uint32(), c_uint32()
-            _check("GetBuffer", _call(capture, CAPTURE_GET_BUFFER, (POINTER(c_void_p), byref(data)),
-                                      (POINTER(c_uint32), byref(frames)), (POINTER(c_uint32), byref(flags)),
-                                      (POINTER(c_uint64), None), (POINTER(c_uint64), None)))
+            data.value, frames.value, flags.value = None, 0, 0
+            _check("GetBuffer", get_buffer(byref(data), byref(frames), byref(flags), None, None))
             if frames.value:
                 if flags.value & SILENT or not data.value:
                     pcm = np.zeros(frames.value, dtype=np.float32)
                 else:
                     raw = np.frombuffer(ctypes.string_at(data, frames.value * CHANNELS * 2), dtype=np.int16)
-                    pcm = raw.reshape(-1, CHANNELS).astype(np.float32).mean(axis=1) / 32768.0
+                    pcm = (raw[::2].astype(np.float32) + raw[1::2]) / 65536.0          # both ears, from -1 to 1
                     self.heard = self.heard or bool(raw.any())
                 parts.append(pcm)
-            _check("ReleaseBuffer", _call(capture, CAPTURE_RELEASE_BUFFER, (c_uint32, frames.value)))
-
-
-def find_process(names):
-    """The id of a running program with one of these names (None if there is none)."""
-    return next(iter(find_processes(names).values()), None)
-
-
-def find_processes(names):
-    """{name in small letters: the id of a running program with it}, for those of these names that are running.
-    An exited game can hang around with its last thread stuck in a driver: that one is skipped."""
-    if sys.platform != "win32":
-        return {}
-    from ctypes import wintypes as wt
-
-    class Entry(ctypes.Structure):
-        _fields_ = [("size", wt.DWORD), ("usage", wt.DWORD), ("pid", wt.DWORD), ("heap", ctypes.c_size_t),
-                    ("module", wt.DWORD), ("threads", wt.DWORD), ("parent", wt.DWORD), ("priority", wt.LONG),
-                    ("flags", wt.DWORD), ("exe", wt.WCHAR * 260)]
-
-    k = ctypes.WinDLL("kernel32")
-    k.CreateToolhelp32Snapshot.argtypes, k.CreateToolhelp32Snapshot.restype = [wt.DWORD, wt.DWORD], wt.HANDLE
-    k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [wt.HANDLE, ctypes.POINTER(Entry)]
-    k.CloseHandle.argtypes = [wt.HANDLE]
-    names = {n.lower() for n in names}
-    snap = k.CreateToolhelp32Snapshot(2, 0)      # TH32CS_SNAPPROCESS
-    found = {}
-    try:
-        e = Entry()
-        e.size = ctypes.sizeof(Entry)
-        ok = k.Process32FirstW(snap, ctypes.byref(e))
-        while ok:
-            if e.exe.lower() in names and e.threads > 1:
-                found[e.exe.lower()] = e.pid
-            ok = k.Process32NextW(snap, ctypes.byref(e))
-    finally:
-        k.CloseHandle(snap)
-    return found
+            _check("ReleaseBuffer", release_buffer(frames.value))

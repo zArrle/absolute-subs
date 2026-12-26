@@ -9,52 +9,12 @@ import traceback
 
 from . import __version__, config, texts, words
 from .fonts import find_font
-from .gameaudio import find_process
+from .log import Log
+from .programs import GAMES as PROGRAMS
+from .programs import find_process
+from .startup import only_one
 from .voices import GAMES
-from .window import GAMES as PROGRAMS
 from .window import enable_dpi_awareness, installed, program_of
-
-
-class Log:
-    """Where print() goes when there is no console window: a file, with the time before every line."""
-
-    encoding = "utf-8"
-
-    def __init__(self, path):
-        self._path, self._file = path, None           # made when there is something to write
-        self._lock, self._fresh = threading.Lock(), True
-
-    def _open(self):
-        os.makedirs(os.path.dirname(self._path), exist_ok=True)
-        try:                              # the time before this one stays readable beside it
-            os.replace(self._path, os.path.splitext(self._path)[0] + ".old.log")
-        except OSError:
-            pass
-        self._file = open(self._path, "w", encoding="utf-8", errors="replace")
-
-    def write(self, text):
-        with self._lock:
-            if self._file is None:
-                self._open()
-            for part in text.splitlines(keepends=True):
-                if self._fresh and part.strip():
-                    self._file.write(time.strftime("%H:%M:%S  "))
-                self._file.write(part)
-                self._fresh = part.endswith("\n")
-            self._file.flush()
-        return len(text)
-
-    def flush(self):
-        pass
-
-    def isatty(self):
-        return False
-
-
-def log_quietly(name):
-    """A program without a console says its errors into a small file of its own."""
-    if sys.stderr is None:
-        sys.stdout = sys.stderr = Log(os.path.join(config.USER, name + ".log"))
 
 
 class GameFollower:
@@ -69,23 +29,6 @@ class GameFollower:
             self.seen, self._last = True, now
             return False
         return now - self._last > (self.gone if self.seen else self.never_came)
-
-
-def only_one(name="AbsoluteSubsIsRunning"):
-    """False if another one is already running: two of them for one game would draw every subtitle twice."""
-    if sys.platform != "win32":
-        return True
-    import ctypes
-    from ctypes import wintypes as wt
-
-    k = ctypes.WinDLL("kernel32", use_last_error=True)
-    k.CreateMutexW.argtypes, k.CreateMutexW.restype = [ctypes.c_void_p, wt.BOOL, wt.LPCWSTR], wt.HANDLE
-    handle = k.CreateMutexW(None, False, name)
-    only_one.handles.append(handle)                                       # kept until we exit
-    return bool(handle) and ctypes.get_last_error() != 183                # ERROR_ALREADY_EXISTS
-
-
-only_one.handles = []
 
 
 class Ear:
@@ -107,7 +50,8 @@ class Ear:
             raise FileNotFoundError(f"only {len(voices)} of {len(voices.lines)} voice lines found in {voices.data}")
         print(f"The game's own voice lines: {len(voices)} of {len(voices.lines)}, {voices.language}; "
               f"texts of version {voices.version} in {voices.text_language}")
-        self.finder = Finder(voices, emit, cfg, state, os.path.join(learned, f"party-{game}.json"))
+        self.finder = Finder(voices, emit, cfg, state, os.path.join(learned, f"party-{game}.json"),
+                             keep=os.path.join(learned, f"lines-{game}.bin"))
         print(f"In the party last time: {', '.join(voices.names[w] for w in self.finder.party) or 'not known yet'}")
         minutes = float(cfg.get("keep_sound_minutes") or 0)
         self.kept = SoundKeeper(os.path.join(learned, f"last-sound-{game}.wav"), minutes) if minutes else None
@@ -218,6 +162,7 @@ def listener(cfg, exe, out_q, stop, state, wake=lambda: None):
             if greet and ready and state.get("game_pid") and state.get("game_active"):
                 greet = False                 # said once, in the game: from now on they work
                 out_q.put({"speaker": "", "text": words.of(ear.text)["in_game_on"]})
+                wake()
             if state.get("settings", 0) != settings or time.monotonic() - looked > 3:   # (it can be changed in the game, too)
                 settings, looked = state.get("settings", 0), time.monotonic()
                 if ear.new_language():
@@ -283,8 +228,9 @@ def run(gone=6.0, wait=15 * 60.0, watch=None, overlay_class=None, programs=PROGR
     game, kind = GAMES[os.path.basename(exe).lower()]
     remember(exe)
     cfg = config.load(game)
-    follower._find = lambda: find_process([os.path.basename(exe)])       # from now on only this one counts
     watch = watch or (GameWatch([os.path.basename(exe)]) if sys.platform == "win32" else None)
+    # from now on only this one counts. (As long as it is in front, there is no need to go through all programs)
+    follower._find = lambda: watch and watch.look() or find_process([os.path.basename(exe)])
     font = find_font(cfg, exe, cfg["text_language"] or kind.chosen_text() or "EN")
     print(f"Subtitle font: {font or 'default'}")
     inbox, stop, failed = queue.Queue(), threading.Event(), threading.Event()
