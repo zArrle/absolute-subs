@@ -1,16 +1,19 @@
 """A made-up fight: lines over music and noise, cut off by one another."""
 import itertools
 import os
+import queue
 import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 import fake_game
 import numpy as np
 
-from absolutesubs import finder
+from absolutesubs import config, finder
 from absolutesubs.native import SR, voice
+from absolutesubs.overlay import Overlay
 from absolutesubs.voices import GAMES
 
 
@@ -35,10 +38,16 @@ class Finding(unittest.TestCase):
     def line(self, i):
         return voice(self.voices.read(i))[0]
 
-    def play(self, x, party=(0, 1), state=None, then=lambda t: None):
-        """[(when, message)] for 8 kHz sound. then(seconds): what else happens"""
+    def play(self, x, party=(0, 1), state=None, then=lambda t: None, told=lambda m: None):
+        """[(when, message)] for 8 kHz sound. then(seconds): what else happens; told: gets each message at once"""
         self.clock[0], out = 1000.0, []
-        f = finder.Finder(self.voices, lambda m: out.extend((self.clock[0] - 1000, s) for s in m),
+
+        def emit(messages):
+            for m in messages:
+                out.append((self.clock[0] - 1000, m))
+                told(m)
+
+        f = finder.Finder(self.voices, emit,
                           {"nickname": "", **self.cfg}, state, background=False)
         f.set_party(party)
         f.learn_everybody()
@@ -130,6 +139,42 @@ class Finding(unittest.TestCase):
                 self.assertFalse([t for t, _ in out if away <= t < back])
                 if shown == 2:
                     self.assertLess(out[1][0], back + 0.1)
+
+    def test_turned_on_while_somebody_speaks(self):
+        """With the key: what is still being said then appears, whether it began before they were turned off or after;
+        what is over doesn't."""
+        i = next(i for i, l in enumerate(self.voices.lines) if l["who"] == 0 and l["long"])
+        h, text = self.line(i) * 0.3, self.voices.lines[i]["text"]
+        x, end = self.noise(8), 1 + len(h) / SR
+        x[SR:SR + len(h)] += h
+        for off, on, comes in ((0.5, 2.0, True), (1.8, 2.0, True), (0.5, end + 0.5, False)):
+            with self.subTest(off=off, on=on):
+                o = object.__new__(Overlay)
+                o.cfg, o.state = dict(config.DEFAULTS, print_debug=False), {"game_active": True}
+                o.inbox, o.keys_pressed, o.watch = queue.Queue(), queue.Queue(), None
+                o.hwnd = o.layer = o.page = o.which_page = None
+                o.leaving = o.turns = o.off = o.hushed = False
+                o.items, o._redraw, o._stand = [], mock.Mock(), mock.Mock()
+                o.renderer = mock.Mock(portions=lambda sub: [sub["text"]])
+                o.next_check = o.next_look = o.next_settings = o.next_page = float("inf")
+                o.alpha = o.target_alpha = o.game_busy_until = o.stepped = 0.0
+                seen, keys = [], [off, on]
+
+                def then(t):
+                    if keys and t >= keys[0]:
+                        keys.pop(0)
+                        o.keys_pressed.put("off")
+                    o._step()
+                    if any(item["text"] == text for item in o.items):
+                        seen.append(t)
+
+                with mock.patch("absolutesubs.overlay.time", finder.time):
+                    self.play(x, state=o.state, then=then, told=o.inbox.put)
+                self.assertFalse([t for t in seen if off <= t < on])
+                after = [t for t in seen if t >= on]
+                self.assertEqual(bool(after), comes)
+                if comes:
+                    self.assertLess(after[0], on + 0.1)
 
     def test_a_silent_game_loses_some_silence(self):
         """Windows sends nothing while the game is silent: after a pause the line may go on a little too early."""

@@ -1,5 +1,8 @@
 **[简体中文](https://github.com/zArrle/absolute-subs/blob/main/README.zh.md) · [日本語](https://github.com/zArrle/absolute-subs/blob/main/README.ja.md) · [한국어](https://github.com/zArrle/absolute-subs/blob/main/README.ko.md) · [Русский](https://github.com/zArrle/absolute-subs/blob/main/README.ru.md)**
 
+**New in 1.2.1**
+- Subtitles turned on with Ctrl+Alt+S while somebody is speaking now show that line, too.
+
 **New in 1.2**
 - Much lighter: it finds the same lines at the same moments with about a third of the processor time, and needs less memory.
 - It learns the voices once after a game update and keeps them, 50 to 80 MB for each game on your disk. From then on it is ready at once.

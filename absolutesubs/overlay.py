@@ -422,6 +422,8 @@ class Overlay:
         self.off = not self.off
         say = words.of(self.state.get("text"))["in_game_off" if self.off else "in_game_on"]
         self.items = [dict(speaker="", text=say, shown_at=time.monotonic(), notice=True)]
+        if not self.off:                 # what is being said right now was told while ours were off: the finder tells it again
+            self.state["left"] = self.state.get("left", 0) + 1
 
     def _tune(self, step):
         v = round(max(0.0, min(4.0, float(self.cfg.get("linger_after_speech", 1.0)) + step)), 2)
