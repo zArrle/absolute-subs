@@ -67,7 +67,9 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item installer\portable.txt "dist\Absolute Subs"       # the same without an installer
           Copy-Item "installer\unpack first.txt" "dist\!UNPACK FIRST.txt"
-          Compress-Archive "dist\!UNPACK FIRST.txt", "dist\Absolute Subs" dist\Absolute-Subs-Portable.zip
+          # (the newer PowerShell: the old one writes "\" into the zip, and not every program takes that for a folder)
+          pwsh -NoProfile -Command "Compress-Archive 'dist\!UNPACK FIRST.txt', 'dist\Absolute Subs' dist\Absolute-Subs-Portable.zip"
+          if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem dist
           Get-FileHash dist\*.exe, dist\*.zip | Format-List
       - name: Install, use, update, remove

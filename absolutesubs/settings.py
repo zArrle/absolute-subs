@@ -288,7 +288,7 @@ class Window:
                               ("selectForeground", BACK), ("font", self.font), ("borderWidth", 0)):
             self.root.option_add(f"*TCombobox*Listbox.{option}", value)
         have = [x for x in words.LANGUAGES if any(
-            os.path.exists(os.path.join(texts.folder(GAMES[p.lower()][0]), f"{x}.json.gz")) for p in PROGRAMS)]
+            texts.has(texts.folder(GAMES[p.lower()][0]), x) for p in PROGRAMS)]
         codes = [""] + have
         box = ttk.Combobox(self._field("language"), style="S.TCombobox", state="readonly", font=self.font,
                            height=len(codes), values=[self.words["as_game"]] + [words.LANGUAGES[x] for x in have])

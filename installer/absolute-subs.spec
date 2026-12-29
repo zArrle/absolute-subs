@@ -1,7 +1,9 @@
 # PyInstaller: a folder with the program and everything it needs.  python -m PyInstaller installer/absolute-subs.spec
+import gzip
 import os
 import re
 import sys
+import zipfile
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 VERSION = re.search(r'"(.+)"', open(os.path.join(ROOT, "absolutesubs", "__init__.py")).read())[1]
@@ -38,6 +40,31 @@ a = Analysis(
 # (what these two do is for programs that look for their own source; they bring zip files and their relatives into each
 # process, and the icon beside the clock is there all day)
 a.scripts = [s for s in a.scripts if s[0] not in ("pyi_rth_inspect", "pyi_rth_pkgutil")]
+
+
+def unpacked(datas):
+    """No archive is left in the program's folder: some places (Nexus Mods) turn down a zip with another one inside.
+    Python finds its own modules in that folder just as well as in base_library.zip."""
+    def put(name, data):
+        path = os.path.join(workpath, "unpacked", name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(data)
+        return name, path, "DATA"
+
+    for name, path, kind in datas:
+        if name == "base_library.zip":
+            with zipfile.ZipFile(path) as z:
+                yield from [put(os.path.normpath(n), z.read(n)) for n in z.namelist()]
+        elif name.endswith(".json.gz"):
+            with gzip.open(path) as fh:
+                yield put(name[:-len(".gz")], fh.read())
+        else:
+            yield name, path, kind
+
+
+a.datas = list(unpacked(a.datas))
+# (its folder was "_internal" up to 1.2.0: who unpacks a new version over that one doesn't get the old archives mixed in)
 exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="Absolute Subs", console=False, upx=False,
-          icon=os.path.join(ROOT, "absolutesubs", "icon.ico"), version=about)
+          contents_directory="program", icon=os.path.join(ROOT, "absolutesubs", "icon.ico"), version=about)
 COLLECT(exe, a.binaries, a.datas, name="Absolute Subs", upx=False)

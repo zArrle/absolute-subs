@@ -17,7 +17,7 @@ from [AnimeGameData](https://github.com/DimbreathBot/AnimeGameData) (Genshin Imp
 come with the program: it reads them from the player's own game folder.
 
 The full licences of Python, NumPy and Pillow, and of what those bring along (OpenSSL, OpenBLAS, FreeType and others), come with
-the program: in its folder `_internal`, under `licenses` and in the folders that end in `.dist-info`. PyAudioWPatch brings only a
+the program: in its folder `program`, under `licenses` and in the folders that end in `.dist-info`. PyAudioWPatch brings only a
 notice; the Apache License 2.0 is there in full among NumPy's licences (`numpy/_core/src/highway/LICENSE`).
 
 ## vgmstream

@@ -33,6 +33,21 @@ $before = Traces
 Expand-Archive $Zip $place
 $size = [math]::Round((Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
 Check "is unpacked" (Test-Path $exe) "($size MB)"
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$whole = [IO.Compression.ZipFile]::OpenRead($Zip)
+$names = @($whole.Entries | ForEach-Object FullName)
+$whole.Dispose()
+Check "its folders are written as every program expects" ($names -contains "Absolute Subs/Absolute Subs.exe" -and -not ($names -match "\\"))
+# (Nexus Mods turns down whatever has an archive inside. By name, and by how such files begin: zip, gz, 7z, rar, xz, cab)
+$archives = @(Get-ChildItem $place -Recurse -File | Where-Object {
+    $file = [IO.File]::OpenRead($_.FullName)
+    $first = New-Object byte[] 4
+    $file.Read($first, 0, 4) | Out-Null
+    $file.Dispose()
+    $_.Name -match "\.(zip|gz|tgz|7z|rar|xz|bz2|tar|cab|whl|egg)$" -or
+        [BitConverter]::ToString($first) -match "^(50-4B-03-04|1F-8B-08|37-7A-BC-AF|52-61-72-21|FD-37-7A-58|4D-53-43-46)"
+})
+Check "has no archives inside" ($archives.Count -eq 0) "$($archives.Count) $(($archives | Select-Object -First 5 | ForEach-Object Name) -join ', ')"
 $p = Start-Process $exe "--check" -Wait -PassThru
 Check "everything it needs works" ($p.ExitCode -eq 0)
 Get-Content "$app\Settings\check.txt" -Encoding UTF8 | Write-Host
