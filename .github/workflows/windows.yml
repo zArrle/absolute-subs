@@ -77,13 +77,22 @@ jobs:
         if: success() || failure()
         run: tests/windows/portable.ps1 dist\Absolute-Subs-Portable.zip GenshinImpact.exe
 
-      - uses: actions/upload-artifact@v6
+      # Each by itself and as it is: otherwise GitHub packs them all into one more zip
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: Absolute Subs
-          path: |
-            dist/Absolute-Subs-*.*
-            pictures
+          path: dist/Absolute-Subs-Setup.exe
+          archive: false
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          path: dist/Absolute-Subs-Portable.zip
+          archive: false
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures
+          path: pictures
       # Signed by GitHub: these very files were built here, from this source (gh attestation verify)
       - name: Where the files come from
         if: env.RELEASE == 'true'
