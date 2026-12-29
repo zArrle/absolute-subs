@@ -12,7 +12,7 @@ import fake_game  # noqa: F401  (finds the program)
 from test_data import DATA, load
 
 from absolutesubs import config, programs, words
-from absolutesubs.overlay import Overlay
+from absolutesubs.overlay import Overlay, parse_key
 from absolutesubs.session import Ear, GameFollower, Log, listener
 from absolutesubs.tray import Sessions, Tray
 from absolutesubs.window import installed
@@ -224,6 +224,7 @@ class Words(unittest.TestCase):
                 self.assertEqual([(k, w[k].count("{}")) for k in w if "{" in w[k] or "}" in w[k]], [("new", 1)])
                 self.assertEqual([(k, w[k].count("\n")) for k in w if "\n" in w[k]], [("hello", 1)])
                 self.assertIn(config.DEFAULTS["off_key"], w["hello"])
+                self.assertNotEqual(parse_key(config.DEFAULTS["off_key"])[0], 0)       # (a key by itself: see config.py)
                 self.assertIn("Windows", w["windows"])
                 if os.path.isdir(DATA):
                     self.assertEqual(w["nickname_hint"], load("genshin", language)["player"])

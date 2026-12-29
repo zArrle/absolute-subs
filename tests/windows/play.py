@@ -154,10 +154,13 @@ class Play:
               f"({share * 100:.2f} % of the picture, middle at {x:.3f}, {up:.0f} px from the bottom)")
 
     def press(self, held=0.06):
-        key = parse_key(config.DEFAULTS["off_key"])[1]
-        window._u.keybd_event(key, 0, 0, 0)
+        mods, key = parse_key(config.DEFAULTS["off_key"])
+        all_of_them = [k for m, k in ((1, 0x12), (2, 0x11), (4, 0x10)) if mods & m] + [key]
+        for k in all_of_them:
+            window._u.keybd_event(k, 0, 0, 0)
         time.sleep(held)
-        window._u.keybd_event(key, 0, 2, 0)
+        for k in reversed(all_of_them):
+            window._u.keybd_event(k, 0, 2, 0)
         time.sleep(0.5)
 
     def keys(self):

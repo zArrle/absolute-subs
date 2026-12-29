@@ -58,8 +58,9 @@ DEFAULTS = {
     "voice_language": "",         # empty = the one set in the game: Japanese, English, Chinese, Korean
     "font_file": "",              # empty = the game's own font
     "fade_ms": 180,               # how long a subtitle takes to go; it comes in a third of the time
-    "off_key": "F8",              # subtitles off and on again, while the game runs; "" = none. (Both games take Ctrl for
-                                  # walking or running, Alt for the pointer, and F1 to F7 for their menus)
+    "off_key": "Alt+H",           # subtitles off and on again, while the game runs; "" = none. (Not a key by itself, like F8:
+                                  # the games may run as administrator, and Windows tells us only of combinations then, unless we
+                                  # do, too. And not Ctrl: both games take it for walking or running)
     "screenshot_key": "",         # e.g. "Ctrl+Alt+P": a picture of the game with the subtitles, in Pictures\Absolute Subs
     "tune_keys": "",              # e.g. "Ctrl+Alt+PageDown,Ctrl+Alt+PageUp": subtitles go sooner / stay longer
     "audio_device": "",           # part of a sound device's name: listen to all of it instead of the game alone

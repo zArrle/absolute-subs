@@ -375,10 +375,10 @@ class Overlay:
         self.items = ([i for i in self.items if i not in same] + [sub])[-max(1, int(self.cfg["max_lines"])):]
         return True
 
-    # ---------- keys (F8; others only if set in config.json) ----------
+    # ---------- keys (Alt+H; others only if set in config.json) ----------
     def _hotkey_loop(self):
-        """Global keys, registered only while the game is in front (elsewhere they work as usual). Windows doesn't tell us of
-        them in a game that runs as administrator, as Star Rail may, unless we do, too."""
+        """Global keys, registered only while the game is in front (elsewhere they work as usual). In a game that runs as
+        administrator, as both may, Windows tells us of combinations only, not of a key by itself, unless we do, too."""
         from ctypes import wintypes as wt
 
         u = ctypes.WinDLL("user32")
@@ -400,8 +400,10 @@ class Overlay:
                 want = self.state.get("game_active", True)
                 if want and not asked and self.state.get("game_pid"):
                     asked = True
-                    if above_us(self.state["game_pid"]):
-                        print("   (the game has more rights than we do: keys work in it only if we run as administrator)")
+                    alone = [spec for _, spec, (mods, _) in keys.values() if not mods]
+                    if alone and above_us(self.state["game_pid"]):
+                        print(f"   (the game has more rights than we do, and Windows won't tell us of {', '.join(alone)} there: "
+                              "in config.json, choose combinations with Alt or Ctrl)")
                 if want and len(registered) < len(keys):     # (the other game's subtitles may have only just let go of them)
                     waited += 1
                     for i, (name, spec, (mods, vk)) in keys.items():
