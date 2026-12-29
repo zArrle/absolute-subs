@@ -6,7 +6,6 @@ that the game can still replace or delete them.
 """
 import copy
 import glob
-import gzip
 import json
 import mmap
 import os
@@ -16,6 +15,7 @@ import sys
 import threading
 import zlib
 
+from . import texts
 from .native import file_id, voice
 
 FIELD, LONG, FALLS, JAPANESE = 1, 2, 4, 8      # the kinds of lines in data/<game>/lines.json.gz (see tools/build_voices.py)
@@ -135,8 +135,7 @@ class GameVoices:
             self.of.setdefault(l["who"], []).append(i)
 
     def _load(self, name):
-        with gzip.open(os.path.join(self.data_dir, f"{name}.json.gz"), "rt", encoding="utf-8") as fh:
-            return json.load(fh)
+        return texts.read(self.data_dir, name)
 
     # ---------- the places noted last time ----------
     def _packages_now(self):

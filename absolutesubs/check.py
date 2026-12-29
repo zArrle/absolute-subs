@@ -50,7 +50,7 @@ def the_texts():
     out = []
     for game in dict.fromkeys(GAMES[p.lower()][0] for p in PROGRAMS):
         folder = texts.folder(game)
-        have = [x for x in LANGUAGES if os.path.exists(os.path.join(folder, f"{x}.json.gz"))]
+        have = [x for x in LANGUAGES if texts.has(folder, x)]
         assert "EN" in have, f"no texts in {folder}"
         out.append(f"{game}: {len(have)} languages, {folder}")
     return "; ".join(out)

@@ -31,7 +31,7 @@ $p = Start-Process $Setup ($quiet + "/TASKS=startup" + "/LOG=`"$Pictures\setup.l
 $size = [math]::Round((Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
 Check "installs without a question" ($p.ExitCode -eq 0 -and (Test-Path $exe)) "(code $($p.ExitCode), $size MB)"
 Check "starts with Windows if the user wants that" ((WithWindows) -eq "`"$exe`" --tray")
-Check "brings the licences of its parts" ((Test-Path "$app\_internal\licenses\Python\LICENSE.txt") -and @(Get-ChildItem "$app\_internal" -Directory -Filter "*.dist-info").Count -ge 3)
+Check "brings the licences of its parts" ((Test-Path "$app\program\licenses\Python\LICENSE.txt") -and @(Get-ChildItem "$app\program" -Directory -Filter "*.dist-info").Count -ge 3)
 Check "is in the start menu" (Test-Path "$([Environment]::GetFolderPath('Programs'))\Absolute Subs.lnk")
 
 $p = Start-Process $exe "--check" -Wait -PassThru

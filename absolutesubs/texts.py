@@ -4,6 +4,7 @@ After a game update the project's repository gets new texts by itself (see .gith
 data/index.json there says what is current; only the files needed are fetched, checked against it, and put
 into the user's folder. They are plain lists of texts: nothing in them can run.
 """
+import gzip
 import json
 import os
 import time
@@ -19,6 +20,23 @@ EVERY = 8 * 3600                  # seconds between looks for newer texts
 FORMAT = 1                        # of the files; a program that can't read newer ones leaves them alone
 
 
+def _file(folder, name):
+    """As it comes with the program (unpacked: see installer/absolute-subs.spec), or packed as in the repository."""
+    plain = os.path.join(folder, f"{name}.json")
+    return plain if os.path.exists(plain) else plain + ".gz"
+
+
+def has(folder, name):
+    return os.path.exists(_file(folder, name))
+
+
+def read(folder, name):
+    """One of the files of a game's texts: "lines", or a language."""
+    path = _file(folder, name)
+    with (gzip.open if path.endswith(".gz") else open)(path, "rt", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
 def _index(folder):
     try:
         with open(os.path.join(folder, "index.json"), encoding="utf-8") as fh:
@@ -32,7 +50,7 @@ def _newest(game, language):
     own, fetched = os.path.join(config.PROGRAM, "data"), os.path.join(config.USER, "texts", game)
     a, b = _index(own).get(game, {}), _index(fetched).get(game, {})
     if b.get("made", "") > a.get("made", "") and all(
-            os.path.exists(os.path.join(fetched, f"{f}.json.gz")) for f in ("lines", "EN", language)):
+            has(fetched, f) for f in ("lines", "EN", language)):
         return fetched, b
     return os.path.join(own, game), a
 

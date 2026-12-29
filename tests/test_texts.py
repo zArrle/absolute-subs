@@ -56,6 +56,18 @@ class Texts(unittest.TestCase):
         # a language that wasn't fetched: the program's own, until it has been
         self.assertEqual(texts.folder("genshin", "KR"), os.path.join(self.own, "data", "genshin"))
 
+    def test_packed_or_not(self):
+        """In the repository and when fetched they are packed; the program that is given out has them unpacked."""
+        folder = os.path.join(self.own, "data", "genshin")
+        self.assertFalse(texts.has(folder, "EN"))
+        with open(os.path.join(folder, "EN.json.gz"), "wb") as fh:
+            fh.write(gzip.compress(json.dumps(["Köln", "packed"]).encode()))
+        self.assertTrue(texts.has(folder, "EN"))
+        self.assertEqual(texts.read(folder, "EN"), ["Köln", "packed"])
+        with open(os.path.join(folder, "EN.json"), "w", encoding="utf-8") as fh:
+            json.dump(["Köln", "plain"], fh, ensure_ascii=False)
+        self.assertEqual(texts.read(folder, "EN"), ["Köln", "plain"])
+
     def test_the_program_may_bring_newer_ones(self):
         get, _ = self.fetch(self.index("7.2.0", "2026-11-01T00:00:00Z"))
         self.assertIsNone(texts.update("genshin", "EN", get))

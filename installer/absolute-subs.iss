@@ -64,6 +64,7 @@ Source: "..\dist\Absolute Subs\*"; DestDir: "{app}"; Flags: recursesubdirs creat
 
 [InstallDelete]
 ; files of an older version that the new one doesn't have
+Type: filesandordirs; Name: "{app}\program"
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Icons]
