@@ -375,7 +375,7 @@ class Overlay:
         self.items = ([i for i in self.items if i not in same] + [sub])[-max(1, int(self.cfg["max_lines"])):]
         return True
 
-    # ---------- keys (Ctrl+Alt+S; others only if set in config.json) ----------
+    # ---------- keys (F8; others only if set in config.json) ----------
     def _hotkey_loop(self):
         """Global keys, registered only while the game is in front (elsewhere they work as usual)."""
         from ctypes import wintypes as wt
