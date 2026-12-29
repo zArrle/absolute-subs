@@ -12,7 +12,7 @@ import numpy as np
 from . import config, words
 from .gamecheck import CHECKS, PAGES, Icons, is_bright, is_fight
 from .starrail import LOOKS
-from .window import GameWatch, Picture, grab, pointer_shown
+from .window import GameWatch, Picture, above_us, grab, pointer_shown
 
 GWL_EXSTYLE = -20
 WS_EX_LAYERED = 0x00080000
@@ -377,7 +377,8 @@ class Overlay:
 
     # ---------- keys (F8; others only if set in config.json) ----------
     def _hotkey_loop(self):
-        """Global keys, registered only while the game is in front (elsewhere they work as usual)."""
+        """Global keys, registered only while the game is in front (elsewhere they work as usual). Windows doesn't tell us of
+        them in a game that runs as administrator, as Star Rail may, unless we do, too."""
         from ctypes import wintypes as wt
 
         u = ctypes.WinDLL("user32")
@@ -392,11 +393,15 @@ class Overlay:
             specs[2], specs[3] = ("less", tune[0]), ("more", tune[1])
         keys = {i: (name, spec, parse_key(spec)) for i, (name, spec) in specs.items() if spec}
         u.SetTimer(None, 0, 250, None)
-        registered, warned, waited = set(), set(), 0
+        registered, warned, waited, asked = set(), set(), 0, False
         msg = wt.MSG()
         while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == 0x0113:    # WM_TIMER
                 want = self.state.get("game_active", True)
+                if want and not asked and self.state.get("game_pid"):
+                    asked = True
+                    if above_us(self.state["game_pid"]):
+                        print("   (the game has more rights than we do: keys work in it only if we run as administrator)")
                 if want and len(registered) < len(keys):     # (the other game's subtitles may have only just let go of them)
                     waited += 1
                     for i, (name, spec, (mods, vk)) in keys.items():

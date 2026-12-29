@@ -30,7 +30,7 @@ import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from absolutesubs import audio, config, gamecheck, session, texts, window  # noqa: E402
-from absolutesubs.overlay import scale_of  # noqa: E402
+from absolutesubs.overlay import parse_key, scale_of  # noqa: E402
 
 RATE = 48000
 done, wrong = [], []
@@ -153,6 +153,22 @@ class Play:
         check(what, 0.001 < share < 0.15 and abs(x - 0.5) < 0.02 and least < up < most,
               f"({share * 100:.2f} % of the picture, middle at {x:.3f}, {up:.0f} px from the bottom)")
 
+    def press(self, held=0.06):
+        key = parse_key(config.DEFAULTS["off_key"])[1]
+        window._u.keybd_event(key, 0, 0, 0)
+        time.sleep(held)
+        window._u.keybd_event(key, 0, 2, 0)
+        time.sleep(0.5)
+
+    def keys(self):
+        """The key that hides the subtitles."""
+        off = []
+        for held in (0.06, 0.06, 0.8, 0.02):
+            self.press(held)
+            off.append(self.overlay.off)
+        check("the key hides the subtitles and brings them back, once for each press", off == [True, False, True, False], str(off))
+        time.sleep(1.5)
+
     # ---------- what happens ----------
     def direct(self):
         try:
@@ -228,6 +244,8 @@ class Play:
         self.in_place("a new size and language", now, before)
         time.sleep(3.5)
 
+        self.keys()
+
         # another program in front
         notes = self.start(self.other, (100, 100, 700, 400), "Notes")
         self.running.append(notes)
@@ -235,6 +253,8 @@ class Play:
         check("another program is in front", not Feeder.now.state["game_active"])
         now, before = self.line(said[4], "another program", second, 0.8)
         check("nothing is shown over other programs", self.subtitle(now, before)[0] == 0.0)
+        self.press()
+        check("the key does nothing there", not self.overlay.off)
         notes.kill()
         time.sleep(3.0)
         game.kill()

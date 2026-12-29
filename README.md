@@ -57,7 +57,9 @@ You need Windows 10 or 11 (64-bit).
 
 ## While you play
 
-- **F8** hides the subtitles and brings them back.
+- **F8** hides the subtitles and brings them back. Nothing happens in Star Rail? It may be running as administrator, and Windows
+  doesn't tell ordinary programs which keys are pressed there. Quit Absolute Subs, right-click it in the Start menu and choose
+  *Run as administrator*. Only the key needs that: the subtitles work either way.
 - **Settings:** click the icon beside the clock (not there? It's behind the small arrow **^**). There you choose the language of
   the subtitles, their size, whether names and the lines of ordinary enemies are shown, a dark strip behind the words, and
   whether it starts with Windows. The globe at the top changes the language of the window itself.
