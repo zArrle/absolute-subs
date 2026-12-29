@@ -223,8 +223,7 @@ class Words(unittest.TestCase):
                 self.assertEqual([k for k in w if not w[k] or w[k] != w[k].strip()], [])
                 self.assertEqual([(k, w[k].count("{}")) for k in w if "{" in w[k] or "}" in w[k]], [("new", 1)])
                 self.assertEqual([(k, w[k].count("\n")) for k in w if "\n" in w[k]], [("hello", 1)])
-                key = config.DEFAULTS["off_key"]                # (Germans have another name on it)
-                self.assertIn(key.replace("Ctrl", "Strg") if language == "DE" else key, w["hello"])
+                self.assertIn(config.DEFAULTS["off_key"], w["hello"])
                 self.assertIn("Windows", w["windows"])
                 if os.path.isdir(DATA):
                     self.assertEqual(w["nickname_hint"], load("genshin", language)["player"])
