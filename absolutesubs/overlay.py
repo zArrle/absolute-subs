@@ -12,7 +12,7 @@ import numpy as np
 from . import config, words
 from .gamecheck import CHECKS, PAGES, Icons, is_bright, is_fight
 from .starrail import LOOKS
-from .window import GameWatch, Picture, grab, pointer_shown
+from .window import GameWatch, Picture, above_us, grab, pointer_shown
 
 GWL_EXSTYLE = -20
 WS_EX_LAYERED = 0x00080000
@@ -375,9 +375,10 @@ class Overlay:
         self.items = ([i for i in self.items if i not in same] + [sub])[-max(1, int(self.cfg["max_lines"])):]
         return True
 
-    # ---------- keys (F8; others only if set in config.json) ----------
+    # ---------- keys (Alt+H; others only if set in config.json) ----------
     def _hotkey_loop(self):
-        """Global keys, registered only while the game is in front (elsewhere they work as usual)."""
+        """Global keys, registered only while the game is in front (elsewhere they work as usual). In a game that runs as
+        administrator, as both may, Windows tells us of combinations only, not of a key by itself, unless we do, too."""
         from ctypes import wintypes as wt
 
         u = ctypes.WinDLL("user32")
@@ -392,11 +393,17 @@ class Overlay:
             specs[2], specs[3] = ("less", tune[0]), ("more", tune[1])
         keys = {i: (name, spec, parse_key(spec)) for i, (name, spec) in specs.items() if spec}
         u.SetTimer(None, 0, 250, None)
-        registered, warned, waited = set(), set(), 0
+        registered, warned, waited, asked = set(), set(), 0, False
         msg = wt.MSG()
         while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == 0x0113:    # WM_TIMER
                 want = self.state.get("game_active", True)
+                if want and not asked and self.state.get("game_pid"):
+                    asked = True
+                    alone = [spec for _, spec, (mods, _) in keys.values() if not mods]
+                    if alone and above_us(self.state["game_pid"]):
+                        print(f"   (the game has more rights than we do, and Windows won't tell us of {', '.join(alone)} there: "
+                              "in config.json, choose combinations with Alt or Ctrl)")
                 if want and len(registered) < len(keys):     # (the other game's subtitles may have only just let go of them)
                     waited += 1
                     for i, (name, spec, (mods, vk)) in keys.items():

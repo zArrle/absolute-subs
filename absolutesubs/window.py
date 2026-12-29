@@ -33,6 +33,7 @@ if sys.platform == "win32":
     from ctypes import wintypes as wt
 
     _u, _k, _g = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32"), ctypes.WinDLL("gdi32")
+    _a = ctypes.WinDLL("advapi32")
     for f, args, res in (
             (_u.GetForegroundWindow, [], wt.HWND),
             (_u.IsIconic, [wt.HWND], wt.BOOL),
@@ -46,6 +47,9 @@ if sys.platform == "win32":
             (_k.OpenProcess, [wt.DWORD, wt.BOOL, wt.DWORD], wt.HANDLE),
             (_k.QueryFullProcessImageNameW, [wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD)], wt.BOOL),
             (_k.CloseHandle, [wt.HANDLE], wt.BOOL),
+            (_k.GetCurrentProcessId, [], wt.DWORD),
+            (_a.OpenProcessToken, [wt.HANDLE, wt.DWORD, ctypes.POINTER(wt.HANDLE)], wt.BOOL),
+            (_a.GetTokenInformation, [wt.HANDLE, ctypes.c_int, ctypes.c_void_p, wt.DWORD, ctypes.POINTER(wt.DWORD)], wt.BOOL),
             (_g.CreateCompatibleDC, [wt.HDC], wt.HDC),
             (_g.CreateDIBSection, [wt.HDC, ctypes.c_void_p, wt.UINT, ctypes.POINTER(ctypes.c_void_p), wt.HANDLE,
                                    wt.DWORD], wt.HBITMAP),
@@ -133,6 +137,27 @@ def program_of(pid):
         return path.value if _k.QueryFullProcessImageNameW(h, 0, path, ctypes.byref(size)) else None
     finally:
         _k.CloseHandle(h)
+
+
+def _is_administrator(pid):
+    """Whether a program runs with an administrator's rights. None if Windows doesn't tell us."""
+    h, token = _k.OpenProcess(0x1000, False, pid), wt.HANDLE()
+    if not h:
+        return None
+    try:
+        if not _a.OpenProcessToken(h, 8, ctypes.byref(token)):                       # TOKEN_QUERY
+            return None
+        yes, size = wt.DWORD(), wt.DWORD()
+        done = _a.GetTokenInformation(token, 20, ctypes.byref(yes), 4, ctypes.byref(size))      # TokenElevation
+        _k.CloseHandle(token)
+        return bool(yes.value) if done else None
+    finally:
+        _k.CloseHandle(h)
+
+
+def above_us(pid):
+    """Whether that program has rights we don't have. (Windows tells nothing about those that do)"""
+    return sys.platform == "win32" and not _is_administrator(_k.GetCurrentProcessId()) and _is_administrator(pid) is not False
 
 
 def _launcher_folders():
