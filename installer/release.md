@@ -11,9 +11,9 @@
 - Genshin: what a newcomer says in the team menu was missed now and then. Not any more.
 - If both games were started at the same moment, the subtitles could take the keyboard from the game. Not any more.
 
-**Absolute-Subs-Setup.exe** (35 MB) installs it. It starts with Windows and waits for the game; you can turn that off.
+**Absolute-Subs-Setup.exe** (30 MB) installs it. It starts with Windows and waits for the game; you can turn that off.
 
-**Absolute-Subs-Portable.zip** (41 MB) needs no installing. Unpack it first, then start *Absolute Subs.exe* in its folder before you play.
+**Absolute-Subs-Portable.zip** (42 MB) needs no installing. Unpack it first, then start *Absolute Subs.exe* in its folder before you play.
 
 Windows may say that it protected your PC, because the program isn't signed: click *More info*, then *Run anyway*.
 [Is it safe?](https://github.com/zArrle/absolute-subs#is-it-safe)
